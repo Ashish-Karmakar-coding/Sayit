@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">Quick Notes</string>
+    <string name="volume_service">Quick Notes volume buttons</string>
+    <string name="volume_summary">Press both volume buttons together to start dictation.</string>
+    <string name="volume_description">Press Volume Up and Volume Down together to open voice capture from another app. Turn on the service itself. Leave its shortcut off. Android can send hardware key events to the service. Quick Notes immediately ignores other keys, saves no key history and can take a screenshot only on a voice request after you opt in. Images stay in your notes on this phone. The microphone starts only in the visible capture panel. This may allow someone holding your locked phone to add an item.</string>
+    <string name="shortcut_name">Voice capture</string>
+    <string name="shortcut_summary">Dictate a note or to-do without typing.</string>
+    <string name="shortcut_description">Open Quick Notes hands-free capture. Speak after the vibration. The microphone stops after a pause or when you cancel. This shortcut cannot read saved notes.</string>
+    <color name="launcher">#060A1C</color>
+    <style name="Theme.QuickNotes" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#F2F2F3</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/launcher</item>
+    </style>
+    <style name="Theme.QuickNotes.Capture" parent="Theme.QuickNotes">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowAnimationStyle">@style/VoiceMotion</item>
+        <item name="android:windowElevation">18dp</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:backgroundDimAmount">0.0</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+    <style name="VoiceMotion">
+        <item name="android:windowEnterAnimation">@anim/voice_in</item>
+        <item name="android:windowExitAnimation">@anim/voice_out</item>
+    </style>
+</resources>

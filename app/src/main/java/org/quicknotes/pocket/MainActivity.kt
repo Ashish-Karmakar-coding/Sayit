@@ -1,0 +1,254 @@
+package org.quicknotes.pocket
+
+import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+class MainActivity : ComponentActivity() {
+    private val volume = VolumeChord()
+
+    // Foreground fallback when the optional volume button service is off.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (volume.press(event.keyCode, event.action, event.eventTime, event.repeatCount)) {
+            startActivity(captureIntent())
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        volume.press(keyCode, event.action, event.eventTime, event.repeatCount)
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onPause() {
+        volume.reset()
+        super.onPause()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            NotesTheme {
+                val app = application as QuickNotes
+                var settings by rememberSaveable { mutableStateOf(false) }
+                if (settings) SettingsPage(app) { settings = false }
+                else Home(app.notebook, voice = { startActivity(captureIntent()) }, settings = { settings = true })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
+    val items by notebook.entries.collectAsState()
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var filter by rememberSaveable { mutableStateOf(Kind.NOTE) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var editor by rememberSaveable(stateSaver = entrySaver) { mutableStateOf<Entry?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf<Entry?>(null) }
+    val notesState = rememberLazyListState()
+    val tasksState = rememberLazyListState()
+    val listState = if (filter == Kind.NOTE) notesState else tasksState
+    val colors = MaterialTheme.colorScheme
+
+    fun transaction(action: suspend () -> Unit) {
+        scope.launch {
+            try { action() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                Toast.makeText(context, "Couldn’t access notes. Check your storage and try again.", Toast.LENGTH_LONG).show()
+            } finally { saving = false }
+        }
+    }
+    fun closeSearch() { searching = false; query = "" }
+    LaunchedEffect(notebook) { transaction { notebook.load() } }
+
+    val selected = remember(items, filter, query) {
+        items.filter { it.kind == filter && it.text.contains(query.trim(), ignoreCase = true) }
+    }
+    if (editor != null) {
+        Editor(editor!!, saving, onBack = { editor = null }, onSave = { entry ->
+            if (!saving) {
+                saving = true
+                transaction {
+                    notebook.save(entry)
+                    editor = null
+                    filter = entry.kind
+                    closeSearch()
+                    (if (entry.kind == Kind.NOTE) notesState else tasksState).scrollToItem(0)
+                }
+            }
+        }, delete = { remove = it })
+    } else {
+        BackHandler(enabled = searching) { closeSearch() }
+        Surface(Modifier.fillMaxSize().enterPage().statusBarsPadding(), color = colors.background) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                    if (searching) {
+                        val focus = remember { FocusRequester() }
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                            .focusRequester(focus), singleLine = true, placeholder = { Text(if (filter == Kind.NOTE) "Search notes" else "Search to-dos") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                            trailingIcon = { IconButton({ closeSearch() }) { Icon(Icons.Outlined.Close, "Close search") } },
+                            shape = RoundedCornerShape(20.dp))
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                    } else DashboardHeader({ searching = true }, settings)
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
+                        val counts = remember(items) { Kind.entries.map { kind -> items.count { it.kind == kind } } }
+                        Segments(listOf("Notes", "To-dos"), filter.ordinal, counts) {
+                            filter = Kind.entries[it]
+                        }
+                    }
+                    key(filter) {
+                        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+                            if (selected.isEmpty()) {
+                                item {
+                                    Column(Modifier.fillMaxWidth().padding(top = 62.dp, bottom = 30.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally) {
+                                        PaperStack()
+                                        Spacer(Modifier.height(16.dp))
+                                        val title = when {
+                                            query.isNotBlank() -> "No matches"
+                                            filter == Kind.NOTE -> "No notes yet"
+                                            else -> "No to-dos yet"
+                                        }
+                                        Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(when {
+                                            query.isNotBlank() -> "Try another word or filter."
+                                            filter == Kind.TASK -> "Add a to-do or say “Add a task”."
+                                            else -> "Write a note or say “Take a note”."
+                                        }, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+                                            fontSize = 15.sp, lineHeight = 22.sp)
+                                    }
+                                }
+                            }
+                            val zone = ZoneId.systemDefault()
+                            val today = LocalDate.now(zone)
+                            val groups = selected.groupBy {
+                                val date = Instant.ofEpochMilli(it.created).atZone(zone).toLocalDate()
+                                when {
+                                    it.done -> "Completed"
+                                    date == today -> "Today"
+                                    date == today.minusDays(1) -> "Yesterday"
+                                    else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                                }
+                            }
+                            groups.forEach { (day, entries) ->
+                                item { Text(day, Modifier.padding(top = 22.dp, bottom = 10.dp, start = 20.dp),
+                                    fontWeight = FontWeight.SemiBold, fontSize = 20.sp, letterSpacing = (-.4).sp) }
+                                items(entries, key = { it.id }) { entry ->
+                                    EntryCard(entry, Modifier.animateItem(placementSpec = spring(dampingRatio = .68f, stiffness = 330f)), edit = { editor = entry }, toggle = {
+                                        transaction { notebook.save(entry.copy(done = !entry.done)) }
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    if (!searching) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Button({ editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 56.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.onBackground, contentColor = colors.background),
+                            contentPadding = PaddingValues(8.dp)) {
+                            Icon(if (filter == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (filter == Kind.NOTE) "New note" else "New to-do", fontSize = 16.sp)
+                        }
+                        GoldMic(voice)
+                    }
+                }
+            }
+        }
+    }
+    remove?.let { item ->
+        AlertDialog(onDismissRequest = { remove = null },
+            title = { Text("Delete this " + item.kind.label.lowercase() + "?") },
+            text = { Text(item.text, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton({
+                    remove = null
+                    transaction { notebook.delete(item); editor = null }
+                }) { Text("Delete", color = colors.error) }
+            }, dismissButton = { TextButton({ remove = null }) { Text("Keep") } })
+    }
+}
+
+@Composable
+private fun EntryCard(entry: Entry, modifier: Modifier, edit: () -> Unit, toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val task = entry.kind == Kind.TASK
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 9.dp).pressSpring(.975f).clip(RoundedCornerShape(20.dp))
+        .background(colors.surface).clickable(onClickLabel = "Edit", onClick = edit)
+        .padding(start = 6.dp, end = 15.dp, top = 8.dp, bottom = 10.dp)) {
+        if (task) TaskCheck(entry.done, toggle)
+        else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(34.dp).background(colors.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Edit, null, Modifier.size(17.dp), tint = colors.onSecondaryContainer)
+            }
+        }
+        Column(Modifier.weight(1f).padding(top = 11.dp, start = 5.dp, bottom = 4.dp)) {
+            Text(entry.text, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                color = if (entry.done) colors.onSurfaceVariant else colors.onSurface,
+                textDecoration = if (entry.done) TextDecoration.LineThrough else TextDecoration.None)
+            Spacer(Modifier.height(4.dp))
+            val time = Instant.ofEpochMilli(entry.created).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+            Text((if (entry.hasImage) "Screenshot   ·   " else "") + time, color = colors.onSurfaceVariant, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun TaskCheck(done: Boolean, toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val progress by animateFloatAsState(if (done) 1f else 0f, spring(.52f, 480f), label = "complete")
+    Box(Modifier.size(48.dp).pressSpring(.81f).clip(CircleShape)
+        .semantics { contentDescription = "Completed" }
+        .toggleable(value = done, role = Role.Checkbox, onValueChange = { toggle() }),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).border(1.6.dp, colors.outline, CircleShape))
+        Box(Modifier.size(25.dp).graphicsLayer {
+            scaleX = progress.coerceAtLeast(0f)
+            scaleY = scaleX
+            alpha = (progress * 2).coerceIn(0f, 1f)
+        }.background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Check, null, Modifier.size(17.dp), tint = colors.onPrimary)
+        }
+    }
+}

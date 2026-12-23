@@ -1,0 +1,117 @@
+import java.security.MessageDigest
+
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace = 'org.quicknotes.pocket'
+    compileSdk {
+        version = release(36) { minorApiLevel = 1 }
+    }
+    defaultConfig {
+        applicationId = 'org.quicknotes.pocket'
+        minSdk = 31
+        targetSdk = 36
+        versionCode = 12
+        versionName = '1.11'
+        ndk {
+            if (project.hasProperty('arm64Only')) abiFilters 'arm64-v8a'
+            else abiFilters 'arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true }
+    // Locally installable and non-debuggable. Keep release signing separate for publishers.
+    buildTypes {
+        personal {
+            initWith release
+            signingConfig = signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+    testOptions { unitTests.includeAndroidResources = true }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/offlineAssets').get().asFile)
+}
+
+// Build-time download only. Both inference and speech detection run in airplane mode.
+def cacheDir = rootProject.file('.work/v11')
+def sherpa = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+def whisper = 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en/resolve/59eea950fc76df2453efb57e6c0fd334548e8ffe'
+def verifyFile = { String name, String url, String expected ->
+    cacheDir.mkdirs()
+    def file = new File(cacheDir, name)
+    if (!file.isFile()) {
+        def temp = new File(cacheDir, name + '.part')
+        new URI(url).toURL().withInputStream { source -> temp.withOutputStream { it << source } }
+        java.nio.file.Files.move(temp.toPath(), file.toPath())
+    }
+    def md = MessageDigest.getInstance('SHA-256')
+    file.eachByte(65536) { buffer, count -> md.update(buffer, 0, count) }
+    if (md.digest().encodeHex().toString() != expected) {
+        throw new GradleException("Checksum mismatch. Remove ${file} and retry.")
+    }
+    return file
+}
+def aar = new File(cacheDir, 'sherpa.aar')
+def prepareRuntime = tasks.register('prepareRuntime') {
+    doLast {
+        verifyFile('sherpa.aar', "${sherpa}/v1.12.39/sherpa-onnx-1.12.39.aar",
+            'd228a731ec3125170c962e2d52ad3fe012f3616e5047a87e2743d851d69c176d')
+    }
+}
+def hashes = [
+    'base.en-encoder.int8.onnx': 'ef6b936f4c9b1d90a3b68634b60c4ed8576b26172b33c2535ec0e933c9edb823',
+    'base.en-decoder.int8.onnx': 'f7162ad6db2dbef16cfaeaa7f945b9d7dd9c1b8d472f6aca82f2273d185e4d41',
+    'base.en-tokens.txt': '306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930',
+    'silero_vad.onnx': '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'
+]
+def offlineAssets = layout.buildDirectory.dir('generated/offlineAssets')
+def prepareEnglish = tasks.register('prepareEnglish') {
+    inputs.property('sha256', hashes)
+    inputs.files(rootProject.file('LICENSE'), rootProject.file('NOTICE'))
+    outputs.dir(offlineAssets)
+    doLast {
+        def models = hashes.collect { name, hash ->
+            def base = name == 'silero_vad.onnx' ? "${sherpa}/asr-models" : whisper
+            verifyFile(name, "${base}/${name}", hash)
+        }
+        project.sync {
+            from models, rootProject.file('LICENSE'), rootProject.file('NOTICE')
+            into offlineAssets
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn prepareEnglish, prepareRuntime }
+
+// Local opt-in only. A failed build, lint run or test must never push a stale APK.
+def phoneState = new File(System.getProperty('user.home'), 'AppData/Local/QuickNotes/phone.json')
+def enrolledHere = phoneState.isFile() && new File(
+    new groovy.json.JsonSlurper().parse(phoneState).project as String
+).canonicalFile == rootDir.canonicalFile
+def updatePhone = tasks.register('updatePhone', Exec) {
+    dependsOn 'packagePersonal', 'testDebugUnitTest', 'lintDebug'
+    onlyIf('phone updates enabled for this project') { enrolledHere }
+    workingDir rootDir
+    commandLine 'python.exe', 'tools/phone_updates.py', '--after-build'
+}
+if (enrolledHere) {
+    tasks.matching { it.name == 'assemblePersonal' }.configureEach { dependsOn updatePhone }
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.12.00')
+    implementation 'androidx.activity:activity-compose:1.12.2'
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core:1.7.8'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.10.0'
+    implementation files(aar).builtBy(prepareRuntime)
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
