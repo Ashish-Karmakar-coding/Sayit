@@ -215,6 +215,31 @@ class HomeTest {
         screen("home-dark")
     }
 
+    @Test fun editorTabReleaseMovesDraftSmoothlyAndKeepsFocus() {
+        ui.onNodeWithText("New note").performClick()
+        val field = ui.onNodeWithTag("entry-text")
+        field.performTextInput("Draft")
+        ui.waitForIdle()
+        fun top() = field.fetchSemanticsNode().boundsInRoot.top
+        val initial = top()
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithText("To-do").performClick()
+        val positions = List(48) {
+            ui.mainClock.advanceTimeByFrame()
+            top()
+        }
+        val end = positions.last()
+        org.junit.Assert.assertTrue("Expected smooth travel: $positions",
+            end > initial && positions.any { it > initial && it < end } &&
+            positions.zipWithNext().all { (a,b) -> kotlin.math.abs(a-b) < (end-initial)*.4f })
+        ui.mainClock.autoAdvance = true
+        ui.onNodeWithText("Note").performClick()
+        ui.waitForIdle()
+        org.junit.Assert.assertEquals(initial, top(), 1f)
+        field.assertIsFocused().performTextInput(" remains")
+        ui.onNodeWithText("Draft remains").assertIsDisplayed()
+    }
+
     @Test fun swipeBetweenListsAndSwitchBackByTap() {
         val pages = ui.onNodeWithTag("notebook-pages")
         pages.performTouchInput { swipeLeft() }
@@ -246,6 +271,18 @@ class HomeTest {
         screen("reminder")
         ui.onNodeWithText("Save").performClick()
         ui.waitUntil(5000) { book.entries.value.any { it.manual && it.category=="Health" && it.alarm && it.repeatDays==1 } }
+    }
+
+    @Test fun categoryTravelsWithItsTab() {
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithText("Upcoming").performClick()
+        ui.onNodeWithText("No matches").assertIsDisplayed()
+        ui.onNodeWithTag("notebook-pages").performTouchInput { swipeRight() }
+        ui.onNodeWithText("No notes yet").assertIsDisplayed()
+        ui.onNodeWithTag("notebook-pages").performTouchInput { swipeLeft() }
+        ui.onNodeWithText("No matches").assertIsDisplayed()
+        ui.onNodeWithText("All").performClick()
+        ui.onNodeWithText("No to-dos yet").assertIsDisplayed()
     }
 
     @Test fun createSearchCompleteAndDelete() {

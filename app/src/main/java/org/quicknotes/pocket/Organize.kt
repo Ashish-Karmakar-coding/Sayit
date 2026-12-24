@@ -25,14 +25,18 @@ fun reminderLabel(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.sys
 @Composable
 fun Pills(options: List<String>, selected: String, choose: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=6.dp),
-        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=10.dp),
+        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         options.forEach { title ->
             val active = title == selected
-            val fill by androidx.compose.animation.animateColorAsState(if (active) colors.primary else colors.surfaceContainer, label="Filter")
-            Text(title,Modifier.pressSpring().clip(CircleShape).background(fill)
-                .clickable { choose(title) }.padding(horizontal=14.dp,vertical=10.dp),
-                color=if (active) colors.onPrimary else colors.onSurface,fontSize=13.sp)
+            val fill by androidx.compose.animation.animateColorAsState(
+                if (active) colors.primary else colors.surface, label="Filter fill")
+            val ink by androidx.compose.animation.animateColorAsState(
+                if (active) colors.onPrimary else colors.onSurfaceVariant, label="Filter text")
+            Text(title, Modifier.pressSpring(.96f).clip(CircleShape).background(fill)
+                .border(.7.dp, colors.outlineVariant.copy(alpha = if (active) 0f else .65f), CircleShape)
+                .clickable { choose(title) }.padding(horizontal=15.dp,vertical=9.dp),
+                color=ink, fontSize=13.sp, fontWeight=androidx.compose.ui.text.font.FontWeight.Medium)
         }
     }
 }

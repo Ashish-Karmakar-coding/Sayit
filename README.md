@@ -2,7 +2,7 @@
 
 **Turn a spoken thought into a note, a to-do, or a captioned screenshot on Android.** Press both volume buttons, wait for the vibration, and speak. The app runs the speech and command models on your phone, even in airplane mode.
 
-**Android 12+** · **English** · **Version 2.0** · **[Apache 2.0](LICENSE)**
+**Android 12+** · **English** · **Version 2.2** · **[Apache 2.0](LICENSE)**
 
 [Get started](#get-started) · [Architecture](#architecture) · [Models](#models-and-technologies) · [Build](#build-from-source) · [Testing](#testing) · [Windows updates](#automatic-updates-from-this-windows-pc)
 
@@ -12,7 +12,7 @@
   <img src="docs/images/home-dark.png" width="30%" alt="Empty notebook in dark mode">
 </p>
 
-The installed app is called **Quick Notes**. Swipe between Notes and To-dos or tap a tab. Each list keeps its scroll position. Search filters the current list. Tap an entry to edit it, or use the checkbox to mark a task complete.
+The installed app is called **Quick Notes**. Swipe between Notes and To-dos or tap a tab. Each list keeps its category filter and scroll position. Search filters the current list. Tap an entry to edit it, or use the checkbox to mark a task complete.
 
 ## Get started
 

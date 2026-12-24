@@ -78,18 +78,30 @@ private fun Glass(modifier: Modifier, content: @Composable BoxScope.() -> Unit) 
 
 @Composable
 internal fun DashboardHeader(search: () -> Unit, settings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Quick Notes", Modifier.weight(1f), fontSize = 31.sp, lineHeight = 35.sp,
-            letterSpacing = (-1.3).sp, fontWeight = FontWeight.Bold)
-        IconButton(search, Modifier.pressSpring()) { Icon(Icons.Outlined.Search, "Search") }
-        IconButton(settings, Modifier.pressSpring()) { Icon(Icons.Outlined.Settings, "Settings and shortcuts") }
+        Box(Modifier.size(35.dp).background(colors.primary, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center) { WaveMark(Modifier.size(20.dp), colors.onPrimary) }
+        Spacer(Modifier.width(10.dp))
+        Text("Quick Notes", Modifier.weight(1f), fontSize = 26.sp, lineHeight = 30.sp,
+            letterSpacing = (-1).sp, fontWeight = FontWeight.Bold)
+        HeaderAction(search) { Icon(Icons.Outlined.Search, "Search", Modifier.size(21.dp)) }
+        HeaderAction(settings) { Icon(Icons.Outlined.Settings, "Settings and shortcuts", Modifier.size(21.dp)) }
+    }
+}
+
+@Composable
+internal fun HeaderAction(action: () -> Unit, icon: @Composable () -> Unit) {
+    IconButton(action, Modifier.pressSpring(.94f)) {
+        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+            contentAlignment = Alignment.Center) { icon() }
     }
 }
 
 @Composable
 internal fun DashboardMic(start: () -> Unit) {
-    Box(Modifier.size(62.dp).pressSpring(.88f).shadow(5.dp, CircleShape)
+    Box(Modifier.size(60.dp).pressSpring(.91f).shadow(4.dp, CircleShape)
         .background(MaterialTheme.colorScheme.primary, CircleShape)
         .clickable(role = Role.Button, onClick = start), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_mic), "Start voice capture", Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimary)
@@ -109,7 +121,7 @@ private fun Orb(diameter: Dp, modifier: Modifier = Modifier, content: @Composabl
 internal fun Modifier.pressSpring(pressedScale: Float = .92f): Modifier {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) pressedScale else 1f,
-        if (pressed) tween(85) else spring(dampingRatio = .48f, stiffness = 530f),
+        if (pressed) tween(95) else spring(dampingRatio = .62f, stiffness = 420f),
         label = "touch rebound")
     return graphicsLayer { scaleX = scale; scaleY = scale }.pointerInput(Unit) {
         awaitEachGesture {
@@ -126,38 +138,41 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
                       pagePosition: (() -> Float)? = null, select: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val position by animateFloatAsState(if (pagePosition == null) selectedIndex.toFloat() else 0f,
-        spring(dampingRatio = .69f, stiffness = 410f), label = "selection")
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-        .background(colors.surfaceContainer).padding(4.dp)) {
+        spring(dampingRatio = .76f, stiffness = 295f), label = "selection")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cellWidth = maxWidth / labels.size
         val showCounts = counts.size == labels.size && counts.any { it > 0 } && maxWidth > 285.dp &&
             androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
-        Box(Modifier.matchParentSize()) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(1f / labels.size)
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomStart) {
+            HorizontalDivider(color = colors.outlineVariant, thickness = .7.dp)
+            Box(Modifier.height(3.dp).fillMaxWidth(1f / labels.size)
                 .graphicsLayer {
-                    val progress = pagePosition?.invoke() ?: position
+                    val raw = pagePosition?.invoke() ?: position
+                    val progress = raw.coerceIn(0f, labels.lastIndex.toFloat())
+                    val travel = sin(PI.toFloat() * progress).coerceAtLeast(0f)
                     translationX = progress * cellWidth.toPx()
-                    // Stretch slightly in transit, returning to the exact tab width at rest.
-                    scaleX = 1f + .08f * abs(sin(PI.toFloat() * progress))
+                    scaleX = .65f + .29f * travel - abs(raw - progress)
                 }
-                .shadow(2.dp, RoundedCornerShape(14.dp))
-                .background(colors.surface, RoundedCornerShape(14.dp)))
+                .background(colors.primary, CircleShape))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             labels.forEachIndexed { index, title ->
                 val active = selectedIndex == index
                 val tint by animateColorAsState(if (active) colors.onSurface else colors.onSurfaceVariant,
                     tween(170), label = "label")
-                Box(Modifier.weight(1f).heightIn(min = 42.dp).pressSpring()
+                Box(Modifier.weight(1f).heightIn(min = 51.dp).pressSpring(.965f)
                     .clip(RoundedCornerShape(14.dp)).semantics { selected = active }
                     .clickable(role = Role.Tab) { select(index) }.padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        Text(title, fontSize = 16.sp, letterSpacing = (-.3).sp, fontWeight = FontWeight.SemiBold,
                             color = tint, textAlign = TextAlign.Center)
-                        if (showCounts)
-                            Text(counts[index].toString(), Modifier.padding(start = 5.dp), color = colors.onSurfaceVariant,
-                                fontSize = 12.sp)
+                        if (showCounts) {
+                            Spacer(Modifier.width(7.dp))
+                            Text(counts[index].toString(), Modifier.background(colors.surfaceContainer, CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 2.dp), color = tint,
+                                fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -195,11 +210,11 @@ fun PaperStack() {
 @Composable
 internal fun Modifier.enterPage(): Modifier {
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(progress) { progress.animateTo(1f, spring(dampingRatio = .74f, stiffness = 330f)) }
+    LaunchedEffect(progress) { progress.animateTo(1f, spring(dampingRatio = .84f, stiffness = 310f)) }
     return graphicsLayer {
         alpha = (progress.value * 1.8f).coerceIn(0f, 1f)
-        translationY = (1f - progress.value) * 32.dp.toPx()
-        scaleX = .97f + .03f * progress.value
+        translationY = (1f - progress.value) * 16.dp.toPx()
+        scaleX = .99f + .01f * progress.value
         scaleY = scaleX
     }
 }
@@ -243,13 +258,18 @@ private fun Modifier.islandReveal(pop: State<Float>, spread: State<Float>) =
         }
     }
 
-private fun Modifier.islandControl(side: Float, spread: State<Float>) = offset {
-    IntOffset((side * (1f - spread.value) * 92.dp.toPx()).roundToInt(), 0)
-}.graphicsLayer {
-    val reveal = ((spread.value - .60f) / .40f).coerceIn(0f, 1f)
-    alpha = (reveal * 1.35f).coerceAtMost(1f)
-    scaleX = .55f + .45f * reveal
-    scaleY = scaleX
+@Composable
+private fun Modifier.islandControl(side: Float, spread: State<Float>): Modifier {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    val direction = if (rtl) -side else side
+    return graphicsLayer {
+        translationX = direction * (1f - spread.value) * 92.dp.toPx()
+        val t = ((spread.value - .60f) / .40f).coerceIn(0f, 1f)
+        val reveal = t * t * (3f - 2f * t)
+        alpha = (reveal * 1.25f).coerceAtMost(1f)
+        scaleX = .55f + .45f * reveal
+        scaleY = scaleX
+    }
 }
 
 @Composable
@@ -280,26 +300,26 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
             val start = entrance.value
             if (start > 0f) {
                 entrance.animateTo(0f, keyframes {
-                    durationMillis = 235
+                    durationMillis = 255
                     start at 0 using FastOutSlowInEasing
-                    (start * 1.075f) at 76 using CubicBezierEasing(.42f, 0f, .46f, 1f)
-                    0f at 235
+                    (start * 1.055f) at 76 using CubicBezierEasing(.42f, 0f, .46f, 1f)
+                    0f at 255
                 }) { motion(value, spread.value) }
             }
             dismissed()
         } else {
             // Overlap the circle's spring with the horizontal reveal. Keep
             // the rebound inside the window so its rounded ends never clip.
-            launch { entrance.animateTo(1f, spring(dampingRatio = .51f, stiffness = 465f)) { motion(value, spread.value) } }
+            launch { entrance.animateTo(1f, spring(dampingRatio = .56f, stiffness = 435f)) { motion(value, spread.value) } }
             val settle = CubicBezierEasing(.36f, 0f, .4f, 1f)
             spread.animateTo(1f, keyframes {
                 durationMillis = 810
                 0f at 0
-                0f at 155 using CubicBezierEasing(.3f, 0f, .23f, 1f)
-                1f at 412 using settle
-                .895f at 535 using settle
-                1f at 649 using settle
-                .985f at 725 using settle
+                0f at 155 using CubicBezierEasing(.32f, 0f, .28f, 1f)
+                1f at 435 using settle
+                .919f at 555 using settle
+                1f at 672 using settle
+                .991f at 748 using settle
                 1f at 810
             }) { motion(entrance.value, value) }
             expanded()
@@ -311,7 +331,7 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
         state.hearing && listening -> 1.08f
         busy -> .84f
         else -> 1f
-    }, spring(.48f, 360f), label = "mic response")
+    }, spring(.62f, 335f), label = "mic response")
     val resize = if (consent || error) Modifier else Modifier.animateContentSize(spring(.87f, 460f))
     Glass(Modifier.widthIn(max = 560.dp).fillMaxWidth().islandReveal(entrance.asState(), spread.asState()).then(resize)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),

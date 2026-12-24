@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
 private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     val items by notebook.entries.collectAsState()
     val labels by notebook.categories.collectAsState()
-    var selectedLabel by rememberSaveable { mutableStateOf("All") }
+    var noteLabel by rememberSaveable { mutableStateOf("All") }
+    var taskLabel by rememberSaveable { mutableStateOf("All") }
     var manage by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now=System.currentTimeMillis(); kotlinx.coroutines.delay(30000) } }
@@ -132,10 +133,10 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     }
     if (manage) ManageLabels(labels,{ manage=false }) { old,name ->
         manage=false
-        selectedLabel="All"
+        noteLabel="All"
+        taskLabel="All"
         transaction { notebook.label(old,name) }
     }
-    LaunchedEffect(filter) { selectedLabel="All" }
 
     if (editor != null) {
         Editor(editor!!, saving, onBack = { editor = null }, onSave = { entry ->
@@ -144,7 +145,7 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                 transaction {
                     val savedId = notebook.save(entry)
                     if (entry.kind==Kind.NOTE) notebook.activate(savedId)
-                    selectedLabel="All"
+                    if (entry.kind == Kind.NOTE) noteLabel="All" else taskLabel="All"
                     editor = null
                     pager.scrollToPage(entry.kind.ordinal)
                     closeSearch()
@@ -171,24 +172,16 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                         Segments(listOf("Notes", "To-dos"), filter.ordinal, counts,
                             pagePosition = { pager.currentPage + pager.currentPageOffsetFraction }) { index ->
                             scope.launch {
-                                pager.animateScrollToPage(index, animationSpec = spring(.82f, 340f))
+                                pager.animateScrollToPage(index, animationSpec = spring(.88f, 300f))
                             }
                         }
-                    }
-                    Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            val times = if (filter==Kind.TASK) listOf("Upcoming","Overdue") else emptyList()
-                            Pills(listOf("All")+times+labels,selectedLabel) {
-                                selectedLabel=it
-                                scope.launch { (if (filter==Kind.NOTE) notesState else tasksState).scrollToItem(0) }
-                            }
-                        }
-                        IconButton({manage=true}) { Icon(Icons.Outlined.Add,"Manage categories") }
                     }
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("notebook-pages"),
+                        flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(.88f, 300f)),
                         pageSpacing = 8.dp, verticalAlignment = Alignment.Top) { page ->
                         val kind = Kind.entries[page]
                         val listState = if (kind == Kind.NOTE) notesState else tasksState
+                        val selectedLabel = if (kind == Kind.NOTE) noteLabel else taskLabel
                         val selected = remember(items, kind, query, selectedLabel, now) {
                             val matches = items.filter { e ->
                                 val time = e.snooze.takeIf { it>0 } ?: e.due
@@ -203,63 +196,84 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             if (selectedLabel in listOf("Upcoming","Overdue")) matches.sortedBy { it.snooze.takeIf { t -> t>0 } ?: it.due }
                             else matches
                         }
-                        LazyColumn(Modifier.fillMaxSize().graphicsLayer {
+                        Column(Modifier.fillMaxSize().graphicsLayer {
                             val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f)
-                            alpha = 1f - .48f * distance
-                            scaleX = 1f - .055f * distance
-                            scaleY = scaleX
-                        }, state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
-                            if (selected.isEmpty()) {
-                                item {
-                                    Column(Modifier.fillMaxWidth().padding(top = 62.dp, bottom = 30.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        PaperStack()
-                                        Spacer(Modifier.height(16.dp))
-                                        val title = when {
-                                            query.isNotBlank() || selectedLabel!="All" -> "No matches"
-                                            kind == Kind.NOTE -> "No notes yet"
-                                            else -> "No to-dos yet"
-                                        }
-                                        Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(when {
-                                            query.isNotBlank() || selectedLabel!="All" -> "Try another word or filter."
-                                            kind == Kind.TASK -> "Add a to-do or say “Add a task”."
-                                            else -> "Write a note or say “Take a note”."
-                                        }, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
-                                            fontSize = 15.sp, lineHeight = 22.sp)
+                            // Smooth the end of the travel without resizing the text on every frame.
+                            alpha = 1f - .52f * distance * distance * (3f - 2f * distance)
+                        }) {
+                            Row(Modifier.padding(start = 18.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) {
+                                    val times = if (kind == Kind.TASK) listOf("Upcoming", "Overdue") else emptyList()
+                                    Pills(listOf("All") + times + labels, selectedLabel) { value ->
+                                        if (kind == Kind.TASK) taskLabel = value else noteLabel = value
+                                        scope.launch { listState.scrollToItem(0) }
                                     }
                                 }
+                                HeaderAction({ manage = true }) { Icon(Icons.Outlined.Add, "Manage categories") }
                             }
-                            val zone = ZoneId.systemDefault()
-                            val today = LocalDate.now(zone)
-                            val groups = selected.groupBy {
-                                val date = Instant.ofEpochMilli(it.created).atZone(zone).toLocalDate()
-                                when {
-                                    selectedLabel in listOf("Upcoming","Overdue") -> "Reminders"
-                                    it.done -> "Completed"
-                                    date == today -> "Today"
-                                    date == today.minusDays(1) -> "Yesterday"
-                                    else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+                                if (selected.isEmpty()) {
+                                    item {
+                                        Column(Modifier.fillMaxWidth().padding(top = 88.dp, bottom = 30.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally) {
+                                            PaperStack()
+                                            Spacer(Modifier.height(16.dp))
+                                            val title = when {
+                                                query.isNotBlank() || selectedLabel!="All" -> "No matches"
+                                                kind == Kind.NOTE -> "No notes yet"
+                                                else -> "No to-dos yet"
+                                            }
+                                            Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(when {
+                                                query.isNotBlank() || selectedLabel!="All" -> "Try another word or filter."
+                                                kind == Kind.TASK -> "Add a to-do or say “Add a task”."
+                                                else -> "Write a note or say “Take a note”."
+                                            }, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+                                                fontSize = 15.sp, lineHeight = 22.sp)
+                                        }
+                                    }
                                 }
-                            }
-                            groups.forEach { (day, entries) ->
-                                item { Text(day, Modifier.padding(top = 22.dp, bottom = 10.dp, start = 20.dp),
-                                    fontWeight = FontWeight.SemiBold, fontSize = 20.sp, letterSpacing = (-.4).sp) }
-                                items(entries, key = { it.id }) { entry ->
-                                    EntryCard(entry, now, Modifier.animateItem(placementSpec = spring(dampingRatio = .68f, stiffness = 330f)), edit = { editor = entry }, toggle = {
-                                        transaction { notebook.save(entry.toggle()) }
-                                    })
+                                val zone = ZoneId.systemDefault()
+                                val today = LocalDate.now(zone)
+                                val groups = selected.groupBy {
+                                    val date = Instant.ofEpochMilli(it.created).atZone(zone).toLocalDate()
+                                    when {
+                                        selectedLabel in listOf("Upcoming","Overdue") -> "Reminders"
+                                        it.done -> "Completed"
+                                        date == today -> "Today"
+                                        date == today.minusDays(1) -> "Yesterday"
+                                        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                                    }
+                                }
+                                groups.forEach { (day, entries) ->
+                                    item {
+                                        Row(Modifier.fillMaxWidth().padding(start = 21.dp, end = 21.dp, top = 17.dp, bottom = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Text(day, Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
+                                                fontSize = 21.sp, letterSpacing = (-.6).sp)
+                                            if (day == "Today" || day == "Yesterday") {
+                                                val date = if (day == "Today") today else today.minusDays(1)
+                                                Text(date.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                                                    color = colors.onSurfaceVariant, fontSize = 13.sp)
+                                            }
+                                        }
+                                    }
+                                    items(entries, key = { it.id }) { entry ->
+                                        EntryCard(entry, now, Modifier.animateItem(placementSpec = spring(dampingRatio = .79f, stiffness = 300f)), edit = { editor = entry }, toggle = {
+                                            transaction { notebook.save(entry.toggle()) }
+                                        })
+                                    }
                                 }
                             }
                         }
                     }
                     if (!searching) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Button({ editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 56.dp),
+                        Button({ editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 60.dp),
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.surface, contentColor = colors.onSurface),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
                             contentPadding = PaddingValues(8.dp)) {
                             AnimatedContent(filter, transitionSpec = {
                                 val direction = if (targetState == Kind.TASK) 1 else -1
@@ -269,7 +283,7 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (kind == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text(if (kind == Kind.NOTE) "New note" else "New to-do", fontSize = 16.sp)
+                                    Text(if (kind == Kind.NOTE) "New note" else "New to-do", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                 }
                             }
                         }
@@ -298,25 +312,33 @@ private fun EntryCard(entry: Entry, now: Long, modifier: Modifier, edit: () -> U
     val task = entry.kind == Kind.TASK
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 9.dp).pressSpring(.975f).clip(RoundedCornerShape(20.dp))
         .background(colors.surface).clickable(onClickLabel = "Edit", onClick = edit)
-        .padding(start = 6.dp, end = 15.dp, top = 8.dp, bottom = 10.dp)) {
+        .padding(start = if (task) 7.dp else 19.dp, end = 18.dp, top = 12.dp, bottom = 13.dp)) {
         if (task) TaskCheck(entry.done, toggle)
-        else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(34.dp).background(colors.secondaryContainer, CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Edit, null, Modifier.size(17.dp), tint = colors.onSecondaryContainer)
-            }
-        }
-        Column(Modifier.weight(1f).padding(top = 11.dp, start = 5.dp, bottom = 4.dp)) {
-            Text(entry.text, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis,
+        Column(Modifier.weight(1f).padding(top = 6.dp, start = if (task) 3.dp else 0.dp, bottom = 4.dp)) {
+            Text(entry.text, fontSize = 17.sp, letterSpacing = (-.25).sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 color = if (entry.done) colors.onSurfaceVariant else colors.onSurface,
                 textDecoration = if (entry.done) TextDecoration.LineThrough else TextDecoration.None)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
             val time = Instant.ofEpochMilli(entry.created).atZone(ZoneId.systemDefault())
                 .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
             val images = entry.parts.count { it.image }
             val stamp = if (entry.due>0 && !entry.done) reminderLabel(entry.snooze.takeIf { it>0 } ?: entry.due) else time
             val status = if (!entry.done && entry.due>0 && maxOf(entry.snooze,entry.due)<=now) "Overdue" else null
-            Text(listOfNotNull(status,entry.category.takeUnless { it==Categories.OTHER }, if (images>0) if (images==1) "Screenshot" else "$images screenshots" else null,stamp).joinToString("  ·  "), color = colors.onSurfaceVariant, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val tag = status ?: entry.category.takeUnless { it == Categories.OTHER }
+                if (tag != null) {
+                    Text(tag, Modifier.widthIn(max = 104.dp).background(colors.surfaceContainer, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = colors.onSurface, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (images > 0) {
+                    Text(if (images == 1) "Screenshot" else "$images screenshots", fontSize = 12.sp,
+                        color = colors.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stamp, color = colors.onSurfaceVariant, fontSize = 12.sp)
+            }
         }
     }
 }
@@ -324,8 +346,8 @@ private fun EntryCard(entry: Entry, now: Long, modifier: Modifier, edit: () -> U
 @Composable
 private fun TaskCheck(done: Boolean, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val progress by animateFloatAsState(if (done) 1f else 0f, spring(.52f, 480f), label = "complete")
-    Box(Modifier.size(48.dp).pressSpring(.81f).clip(CircleShape)
+    val progress by animateFloatAsState(if (done) 1f else 0f, spring(.61f, 405f), label = "complete")
+    Box(Modifier.size(48.dp).pressSpring(.88f).clip(CircleShape)
         .semantics { contentDescription = "Completed" }
         .toggleable(value = done, role = Role.Checkbox, onValueChange = { toggle() }),
         contentAlignment = Alignment.Center) {

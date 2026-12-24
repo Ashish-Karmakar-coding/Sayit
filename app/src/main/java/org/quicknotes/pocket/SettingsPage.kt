@@ -60,12 +60,14 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
         Column(Modifier.safeDrawingPadding().enterPage().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.heightIn(min = 65.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(back, Modifier.pressSpring()) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                Text("Settings", fontSize = 30.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Medium)
+                HeaderAction(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Text("Settings", Modifier.padding(start = 10.dp), fontSize = 27.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold)
             }
             Text("Reminders", fontSize=21.sp, fontWeight=FontWeight.Medium)
-            AlertAccess()
-            TextButton({ open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)) }) { Text("Notification settings") }
+            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(22.dp)).padding(8.dp)) {
+                AlertAccess()
+                TextButton({ open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)) }) { Text("Notification settings") }
+            }
             Text("Hands-free capture", fontSize = 21.sp, letterSpacing = (-.5).sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (microphone) "Microphone allowed" else "Allow the microphone first",
@@ -152,13 +154,13 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
 
 @Composable
 private fun ShortcutCard(title: String, detail: String, action: String?, click: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(26.dp)).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(22.dp)).padding(18.dp)) {
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Spacer(Modifier.height(7.dp))
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 22.sp)
         if (action != null) {
             Spacer(Modifier.height(12.dp))
-            FilledTonalButton(click, Modifier.pressSpring()) { Text(action) }
+            FilledTonalButton(click, Modifier.pressSpring(.96f)) { Text(action) }
         }
     }
 }

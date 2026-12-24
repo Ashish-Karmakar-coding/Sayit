@@ -1,6 +1,9 @@
 package org.quicknotes.pocket
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,10 +43,10 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
         else onBack()
     }
     BackHandler { back() }
-    Surface(Modifier.fillMaxSize(), color = colors.surface) {
-        Column(Modifier.safeDrawingPadding().enterPage().imePadding().padding(horizontal = 19.dp)) {
+    Surface(Modifier.fillMaxSize(), color = colors.background) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).enterPage().padding(horizontal = 19.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(::back) { Icon(Icons.Outlined.Close, "Close editor") }
+                HeaderAction(::back) { Icon(Icons.Outlined.Close, "Close editor") }
                 Spacer(Modifier.weight(1f))
                 if (original.id != 0L) {
                     IconButton({ delete(original) }, enabled = !saving) { Icon(Icons.Outlined.Delete, "Delete") }
@@ -54,25 +57,31 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
                 }
             }
             Segments(Kind.entries.map { it.label }, kind.ordinal) { kind = Kind.entries[it] }
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f).navigationBarsPadding().imePadding()) {
                 item {
                     Pills(listOf("Auto") + labels, if (draft.manual) draft.category else "Auto") {
                         draft = draft.copy(category=it,manual=it!="Auto")
                     }
-                    if (kind==Kind.TASK) ReminderOptions(draft.due,draft.repeatDays,draft.alarm) { due,repeat,alarm ->
-                        draft = draft.copy(due=due,repeatDays=repeat,alarm=alarm,fired=false,snooze=0)
-                    }
-                    if (original.id!=0L && original.kind==Kind.NOTE && kind==Kind.NOTE) {
-                        TextButton({
-                            book.activate(original.id)
-                            android.widget.Toast.makeText(bookContext,"Collecting here for 30 minutes",android.widget.Toast.LENGTH_SHORT).show()
-                        }) { Text("Collect screenshots here") }
+                    // Animate the tools only. The text field stays mounted with
+                    // its cursor and selection intact through both transitions.
+                    Column(Modifier.fillMaxWidth().animateContentSize(
+                        spring(dampingRatio = .78f, stiffness = 310f)
+                    )) {
+                        if (kind==Kind.TASK) ReminderOptions(draft.due,draft.repeatDays,draft.alarm) { due,repeat,alarm ->
+                            draft = draft.copy(due=due,repeatDays=repeat,alarm=alarm,fired=false,snooze=0)
+                        }
+                        if (original.id!=0L && original.kind==Kind.NOTE && kind==Kind.NOTE) {
+                            TextButton({
+                                book.activate(original.id)
+                                android.widget.Toast.makeText(bookContext,"Collecting here for 30 minutes",android.widget.Toast.LENGTH_SHORT).show()
+                            }) { Text("Collect screenshots here") }
+                        }
                     }
                 }
                 item {
-                    BasicTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus),
+                    BasicTextField(text, { text = it }, Modifier.testTag("entry-text").fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus),
                         enabled = !saving, cursorBrush = SolidColor(colors.primary),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground, fontSize = 19.sp, lineHeight = 29.sp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground, fontSize = 19.sp, lineHeight = 31.sp, letterSpacing = (-.2).sp),
                         decorationBox = { input ->
                             Box(Modifier.fillMaxWidth()) {
                                 if (text.isEmpty()) Text(if (kind == Kind.NOTE) "Write a note…" else "What needs doing?",
