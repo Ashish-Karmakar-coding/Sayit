@@ -43,6 +43,7 @@ class CaptureActivity : ComponentActivity() {
     private var started = false
     private var blurred by mutableStateOf(false)
     private var capturing = false
+    private var spread = 0f
     private var expanded by mutableStateOf(false)
     private var closing by mutableStateOf(false)
     private val blurListener = Consumer<Boolean> { enabled ->
@@ -54,7 +55,7 @@ class CaptureActivity : ComponentActivity() {
 
     private fun updateBlur() {
         window.decorView.invalidateOutline()
-        window.setBackgroundBlurRadius(if (expanded && blurred && !capturing) dp(32).coerceAtMost(120) else 0)
+        window.setBackgroundBlurRadius(if (expanded && blurred && !capturing) dp(26).coerceAtMost(100) else 0)
     }
 
     override fun onDestroy() {
@@ -83,8 +84,12 @@ class CaptureActivity : ComponentActivity() {
         })
         window.decorView.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(42).toFloat())
-                outline.alpha = if (capturing || !expanded) 0f else .36f
+                val bounds = islandBounds(androidx.compose.ui.geometry.Size(view.width.toFloat(), view.height.toFloat()),
+                    resources.displayMetrics.density, spread)
+                outline.setRoundRect(bounds.left.roundToInt(), bounds.top.roundToInt(),
+                    bounds.right.roundToInt(), bounds.bottom.roundToInt(), bounds.topLeftCornerRadius.x)
+                // Smoothstep keeps the shadow soft at both ends of the motion.
+                outline.alpha = if (capturing) 0f else .58f * spread * spread * (3f - 2f * spread)
             }
         }
         windowManager.addCrossWindowBlurEnabledListener(blurListener)
@@ -96,10 +101,16 @@ class CaptureActivity : ComponentActivity() {
             NotesTheme {
                 BackHandler { leave() }
                 CaptureScreen(state, closing = closing, onDismissed = { finish() },
+                    onSpread = {
+                        spread = it
+                        window.decorView.invalidateOutline()
+                    },
                     blurred = expanded && blurred, onExpanded = {
-                    expanded = true
-                    updateBlur()
-                }, cancel = ::leave, done = {
+                        if (!closing) {
+                            expanded = true
+                            updateBlur()
+                        }
+                    }, cancel = ::leave, done = {
                     if (!closing) {
                         if (state.phase == Phase.CONSENT) allowScreenshot.complete(Unit) else stopTurn.set(true)
                     }

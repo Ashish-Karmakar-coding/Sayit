@@ -65,6 +65,8 @@ class CaptureTest {
         val bitmap = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
         File(folder, "listening-dark.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(0, 0)))
+        val glassAlpha = android.graphics.Color.alpha(bitmap.getPixel(bitmap.width / 3, bitmap.height / 8))
+        assertTrue("Expected translucent glass, alpha=$glassAlpha", glassAlpha in 120..185)
         assertEquals(0f, ui.activity.window.attributes.dimAmount, 0f)
     }
 
@@ -94,6 +96,8 @@ class CaptureTest {
         assertEquals(android.view.WindowManager.LayoutParams.WRAP_CONTENT, attributes.height)
         assertTrue(attributes.width < ui.activity.resources.displayMetrics.widthPixels)
         assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(0, 0)))
+        val glassAlpha = android.graphics.Color.alpha(bitmap.getPixel(bitmap.width / 3, bitmap.height / 8))
+        assertTrue("Expected translucent glass, alpha=$glassAlpha", glassAlpha in 120..185)
         say("Add a note.")
         awaitPrompt("What should I write down?")
         assertTrue(app.notebook.entries.value.isEmpty())

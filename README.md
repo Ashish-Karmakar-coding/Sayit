@@ -2,7 +2,7 @@
 
 **Turn a spoken thought into a note, a to-do, or a captioned screenshot on Android.** Press both volume buttons, wait for the vibration, and speak. The app runs the speech and command models on your phone, even in airplane mode.
 
-**Android 12+** · **English** · **Version 1.12** · **[Apache 2.0](LICENSE)**
+**Android 12+** · **English** · **Version 1.13** · **[Apache 2.0](LICENSE)**
 
 [Get started](#get-started) · [Architecture](#architecture) · [Models](#models-and-technologies) · [Build](#build-from-source) · [Testing](#testing) · [Windows updates](#automatic-updates-from-this-windows-pc)
 
@@ -22,6 +22,8 @@ The installed app is called **Quick Notes**. Swipe between Notes and To-dos or t
 4. To start from another app, [enable the volume buttons](#press-both-volume-buttons). The microphone button works without the accessibility service.
 
 <p align="center"><img src="docs/images/voice-panel.gif" width="480" alt="The microphone rises, expands into the voice panel and folds away"></p>
+
+The translucent panel uses Android background blur when available. A stronger translucent tint keeps controls readable when blur is off. The shadow follows the panel as it expands and folds away. The rest of the screen stays undimmed.
 
 ### What you can say
 
