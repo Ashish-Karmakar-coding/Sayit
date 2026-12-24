@@ -33,7 +33,7 @@ class HomeTest {
         }
     }
 
-    @Test fun goldMicStartsCaptureInBothSections() {
+    @Test fun dashboardMicStartsCaptureInBothSections() {
         val shadow = org.robolectric.Shadows.shadowOf(ui.activity)
         ui.onNodeWithText("Tap to speak").assertDoesNotExist()
         ui.onNodeWithText("Voice capture").assertDoesNotExist()
@@ -94,13 +94,17 @@ class HomeTest {
     @Test fun islandGrowsFromCircleAndRebounds() {
         ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
         ui.mainClock.autoAdvance = false
+        val closing = androidx.compose.runtime.mutableStateOf(false)
+        var expansions = 0
+        var finishes = 0
         val folder = File("build/reports/entrance").apply { mkdirs() }
         val panel = ui.runOnIdle {
             androidx.compose.ui.platform.ComposeView(ui.activity).apply {
                 setContent {
                     NotesTheme {
                         Box(Modifier.fillMaxWidth().padding(12.dp)) {
-                            CaptureScreen(CaptureState(Phase.LISTENING, "Listening"), {}, {})
+                            CaptureScreen(CaptureState(Phase.LISTENING, "Listening"), {}, {},
+                                closing = closing.value, onExpanded = { expansions++ }, onDismissed = { finishes++ })
                         }
                     }
                 }
@@ -108,8 +112,9 @@ class HomeTest {
             }
         }
         val widths = mutableListOf<Int>()
-        repeat(33) { i ->
-            ui.mainClock.advanceTimeBy(32)
+        repeat(125) { i ->
+            if (i == 78) ui.runOnIdle { closing.value = true }
+            ui.mainClock.advanceTimeBy(16)
             val frame = ui.runOnIdle { panel.drawToBitmap() }
             val mid = frame.height / 2
             val pixels = (0 until frame.width).filter { android.graphics.Color.alpha(frame.getPixel(it, mid)) > 100 }
@@ -117,7 +122,7 @@ class HomeTest {
             if (pixels.isNotEmpty()) org.junit.Assert.assertTrue(
                 kotlin.math.abs(pixels.first() + pixels.last() - frame.width) < 4)
             File(folder, "frame$i.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            if (i == 4) {
+            if (i == 9) {
                 val height = (0 until frame.height).count { y ->
                     android.graphics.Color.alpha(frame.getPixel(frame.width / 2, y)) > 100
                 }
@@ -126,10 +131,37 @@ class HomeTest {
             }
         }
         ui.mainClock.autoAdvance = true
-        val full = widths.last()
+        val full = widths[70]
         org.junit.Assert.assertTrue("Expected expansion and rebound: $widths",
-            widths[4] < full / 3 && widths[7] > widths[4] && widths[7] < full &&
-            widths.slice(12..14).max() > widths.slice(16..18).min() + 12 && widths.takeLast(4).all { it == full })
+            widths[9] in 100..220 && widths[16] in (widths[9]+1) until full &&
+            widths.slice(25..30).max() > widths.slice(32..37).min() + 30 &&
+            widths.slice(58..76).all { it == full })
+        org.junit.Assert.assertTrue("Expected collapse and dismissal: $widths",
+            widths[88] in 1 until full && widths[100] in 100..200 &&
+            widths.takeLast(5).all { it == 0 } && finishes == 1 && expansions == 1)
+    }
+
+    @Test fun cancelDuringSpreadSkipsExpansion() {
+        ui.mainClock.autoAdvance = false
+        val closing = androidx.compose.runtime.mutableStateOf(false)
+        var expansions = 0
+        var finishes = 0
+        ui.runOnIdle {
+            val panel = androidx.compose.ui.platform.ComposeView(ui.activity)
+            panel.setContent {
+                NotesTheme {
+                    CaptureScreen(CaptureState(Phase.LISTENING, "Listening"), {}, {},
+                        closing = closing.value, onExpanded = { expansions++ }, onDismissed = { finishes++ })
+                }
+            }
+            ui.activity.addContentView(panel, android.view.ViewGroup.LayoutParams(-1, -2))
+        }
+        ui.mainClock.advanceTimeBy(270)
+        ui.runOnIdle { closing.value = true }
+        ui.mainClock.advanceTimeBy(900)
+        ui.mainClock.autoAdvance = true
+        org.junit.Assert.assertEquals(0, expansions)
+        org.junit.Assert.assertEquals(1, finishes)
     }
 
     @Test fun captureLeavesHomeUndimmed() {
@@ -161,8 +193,25 @@ class HomeTest {
 
     @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
     @Test fun darkTheme() {
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val bitmap = ui.activity.window.decorView.drawToBitmap()
+            org.junit.Assert.assertEquals(0xFF0B0B0B.toInt(), bitmap.getPixel(bitmap.width / 2, 1))
+        }
         ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
         screen("home-dark")
+    }
+
+    @Test fun swipeBetweenListsAndSwitchBackByTap() {
+        val pages = ui.onNodeWithTag("notebook-pages")
+        pages.performTouchInput { swipeLeft() }
+        ui.onNodeWithText("To-dos").assertIsSelected()
+        ui.onNodeWithText("New to-do").assertIsDisplayed()
+        pages.performTouchInput { swipeRight() }
+        ui.onNodeWithText("Notes").assertIsSelected()
+        ui.onNodeWithText("New note").assertIsDisplayed()
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithText("To-dos").assertIsSelected()
     }
 
     @Test fun createSearchCompleteAndDelete() {

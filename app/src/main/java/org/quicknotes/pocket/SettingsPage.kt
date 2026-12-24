@@ -56,8 +56,8 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
         }
     }
     BackHandler(onBack = back)
-    Surface(Modifier.fillMaxSize().enterPage(), color = colors.background) {
-        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+    Surface(Modifier.fillMaxSize(), color = colors.background) {
+        Column(Modifier.safeDrawingPadding().enterPage().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.heightIn(min = 65.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(back, Modifier.pressSpring()) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }

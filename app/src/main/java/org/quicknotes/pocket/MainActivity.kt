@@ -8,6 +8,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.selection.toggleable
@@ -57,7 +65,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+            android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
+        window.isNavigationBarContrastEnforced = false
         setContent {
             NotesTheme {
                 val app = application as QuickNotes
@@ -74,7 +84,8 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     val items by notebook.entries.collectAsState()
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var filter by rememberSaveable { mutableStateOf(Kind.NOTE) }
+    val pager = rememberPagerState { Kind.entries.size }
+    val filter = Kind.entries[pager.currentPage]
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var editor by rememberSaveable(stateSaver = entrySaver) { mutableStateOf<Entry?>(null) }
@@ -82,7 +93,6 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     var remove by remember { mutableStateOf<Entry?>(null) }
     val notesState = rememberLazyListState()
     val tasksState = rememberLazyListState()
-    val listState = if (filter == Kind.NOTE) notesState else tasksState
     val colors = MaterialTheme.colorScheme
 
     fun transaction(action: suspend () -> Unit) {
@@ -97,9 +107,6 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     fun closeSearch() { searching = false; query = "" }
     LaunchedEffect(notebook) { transaction { notebook.load() } }
 
-    val selected = remember(items, filter, query) {
-        items.filter { it.kind == filter && it.text.contains(query.trim(), ignoreCase = true) }
-    }
     if (editor != null) {
         Editor(editor!!, saving, onBack = { editor = null }, onSave = { entry ->
             if (!saving) {
@@ -107,7 +114,7 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                 transaction {
                     notebook.save(entry)
                     editor = null
-                    filter = entry.kind
+                    pager.scrollToPage(entry.kind.ordinal)
                     closeSearch()
                     (if (entry.kind == Kind.NOTE) notesState else tasksState).scrollToItem(0)
                 }
@@ -115,8 +122,8 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
         }, delete = { remove = it })
     } else {
         BackHandler(enabled = searching) { closeSearch() }
-        Surface(Modifier.fillMaxSize().enterPage().statusBarsPadding(), color = colors.background) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)), contentAlignment = Alignment.TopCenter) {
+        Surface(Modifier.fillMaxSize(), color = colors.background) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().enterPage(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
                     if (searching) {
                         val focus = remember { FocusRequester() }
@@ -129,12 +136,26 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                     } else DashboardHeader({ searching = true }, settings)
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
                         val counts = remember(items) { Kind.entries.map { kind -> items.count { it.kind == kind } } }
-                        Segments(listOf("Notes", "To-dos"), filter.ordinal, counts) {
-                            filter = Kind.entries[it]
+                        Segments(listOf("Notes", "To-dos"), filter.ordinal, counts,
+                            pagePosition = { pager.currentPage + pager.currentPageOffsetFraction }) { index ->
+                            scope.launch {
+                                pager.animateScrollToPage(index, animationSpec = spring(.82f, 340f))
+                            }
                         }
                     }
-                    key(filter) {
-                        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("notebook-pages"),
+                        pageSpacing = 8.dp, verticalAlignment = Alignment.Top) { page ->
+                        val kind = Kind.entries[page]
+                        val listState = if (kind == Kind.NOTE) notesState else tasksState
+                        val selected = remember(items, kind, query) {
+                            items.filter { it.kind == kind && it.text.contains(query.trim(), ignoreCase = true) }
+                        }
+                        LazyColumn(Modifier.fillMaxSize().graphicsLayer {
+                            val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f)
+                            alpha = 1f - .48f * distance
+                            scaleX = 1f - .055f * distance
+                            scaleY = scaleX
+                        }, state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
                             if (selected.isEmpty()) {
                                 item {
                                     Column(Modifier.fillMaxWidth().padding(top = 62.dp, bottom = 30.dp),
@@ -143,14 +164,14 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                                         Spacer(Modifier.height(16.dp))
                                         val title = when {
                                             query.isNotBlank() -> "No matches"
-                                            filter == Kind.NOTE -> "No notes yet"
+                                            kind == Kind.NOTE -> "No notes yet"
                                             else -> "No to-dos yet"
                                         }
                                         Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
                                         Spacer(Modifier.height(8.dp))
                                         Text(when {
                                             query.isNotBlank() -> "Try another word or filter."
-                                            filter == Kind.TASK -> "Add a to-do or say “Add a task”."
+                                            kind == Kind.TASK -> "Add a to-do or say “Add a task”."
                                             else -> "Write a note or say “Take a note”."
                                         }, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
                                             fontSize = 15.sp, lineHeight = 22.sp)
@@ -183,13 +204,22 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Button({ editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 56.dp),
                             shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.onBackground, contentColor = colors.background),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.surface, contentColor = colors.onSurface),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
                             contentPadding = PaddingValues(8.dp)) {
-                            Icon(if (filter == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (filter == Kind.NOTE) "New note" else "New to-do", fontSize = 16.sp)
+                            AnimatedContent(filter, transitionSpec = {
+                                val direction = if (targetState == Kind.TASK) 1 else -1
+                                (slideInVertically { direction * it / 2 } + fadeIn()) togetherWith
+                                    (slideOutVertically { -direction * it / 2 } + fadeOut())
+                            }, label = "Create action") { kind ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (kind == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (kind == Kind.NOTE) "New note" else "New to-do", fontSize = 16.sp)
+                                }
+                            }
                         }
-                        GoldMic(voice)
+                        DashboardMic(voice)
                     }
                 }
             }

@@ -32,8 +32,8 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
         else onBack()
     }
     BackHandler { back() }
-    Surface(Modifier.fillMaxSize().enterPage(), color = colors.surface) {
-        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 19.dp)) {
+    Surface(Modifier.fillMaxSize(), color = colors.surface) {
+        Column(Modifier.safeDrawingPadding().enterPage().imePadding().padding(horizontal = 19.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(::back) { Icon(Icons.Outlined.Close, "Close editor") }
                 Spacer(Modifier.weight(1f))

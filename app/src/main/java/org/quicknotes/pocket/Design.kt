@@ -29,31 +29,29 @@ import androidx.compose.ui.unit.*
 import kotlin.math.*
 import kotlinx.coroutines.launch
 
-private val Ink = Color(0xFF0A0D14)
-private val Snow = Color(0xFFF6F7FA)
-private val Ice = Color(0xFFACD5FF)
-private val Blue = Color(0xFF1859B6)
-private val Navy = Color(0xFF061E57)
+private val Ink = Color(0xFF0B0B0B)
+private val Snow = Color(0xFFF8F8F8)
 
 @Composable
 fun NotesTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val text = if (dark) Snow else Ink
     val page = if (dark) Ink else Snow
-    val card = if (dark) Color(0xFF191E29) else Color.White
-    val layer = if (dark) Color(0xFF242B38) else Color(0xFFE9ECF1)
-    val accent = if (dark) Ice else Blue
+    val card = if (dark) Color(0xFF191919) else Color.White
+    val layer = if (dark) Color(0xFF292929) else Color(0xFFEAEAEA)
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = accent, onPrimary = if (dark) Ink else Color.White,
-        primaryContainer = layer, onPrimaryContainer = text, surfaceTint = accent,
-        secondary = accent, secondaryContainer = if (dark) Color(0xFF1D3966) else Color(0xFFDCEAFF),
-        onSecondaryContainer = if (dark) Ice else Navy,
+        primary = text, onPrimary = page, inversePrimary = page,
+        primaryContainer = layer, onPrimaryContainer = text, surfaceTint = Color.Transparent,
+        secondary = text, onSecondary = page, secondaryContainer = layer, onSecondaryContainer = text,
+        tertiary = text, onTertiary = page, tertiaryContainer = layer, onTertiaryContainer = text,
+        error = text, onError = page, errorContainer = layer, onErrorContainer = text,
+        inverseSurface = text, inverseOnSurface = page, surfaceBright = card, surfaceDim = layer,
         background = page, onBackground = text, surface = card, onSurface = text,
         surfaceContainerLowest = page, surfaceContainerLow = card, surfaceContainer = layer,
         surfaceContainerHigh = card, surfaceContainerHighest = layer, surfaceVariant = layer,
-        onSurfaceVariant = if (dark) Color(0xFFB4BFD5) else Color(0xFF545F74),
-        outline = if (dark) Color(0xFF8491AE) else Color(0xFF727B8C),
-        outlineVariant = if (dark) Color(0xFF3D4254) else Color(0xFFD9DFE9)
+        onSurfaceVariant = if (dark) Color(0xFFBBBBBB) else Color(0xFF606060),
+        outline = if (dark) Color(0xFF999999) else Color(0xFF767676),
+        outlineVariant = if (dark) Color(0xFF404040) else Color(0xFFDEDEDE)
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -69,28 +67,15 @@ fun WaveMark(modifier: Modifier, color: Color) {
     }
 }
 
-private val gold = Brush.linearGradient(listOf(Color(0xFFFFE9A6), Color(0xFFF3C55A), Color(0xFFD99A29)))
 @Composable
 private fun Glass(modifier: Modifier, blurred: Boolean, content: @Composable BoxScope.() -> Unit) {
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(42.dp)
     // Keep text legible on both a black video and a white document, including
     // in battery saver where Android can switch off compositor blur at runtime.
-    val tint = if (dark) Color(0xFF14171E) else Color(0xFFF4F5F8)
-    val opacity by animateFloatAsState(if (blurred) .63f else .983f, tween(170), label = "frost")
-    Box(modifier.clip(shape).background(tint.copy(alpha = opacity))) {
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = if (dark) .12f else .32f),
-                Color.Transparent, Color(0x179AB9DC))))
-            drawRect(Brush.radialGradient(listOf(Color(0x2CFFCF79), Color.Transparent),
-                center = Offset(w * .5f, h * .06f), radius = h * .52f))
-            drawRect(Brush.radialGradient(listOf(Color(0x279CBFFF), Color.Transparent),
-                center = Offset(w * .97f, h * .78f), radius = w * .49f))
-        }
-        content()
-    }
+    val tint = if (dark) Ink else Snow
+    val opacity by animateFloatAsState(if (blurred) .78f else .985f, tween(170), label = "frost")
+    Box(modifier.clip(shape).background(tint.copy(alpha = opacity)), content = content)
 }
 
 @Composable
@@ -105,26 +90,20 @@ internal fun DashboardHeader(search: () -> Unit, settings: () -> Unit) {
 }
 
 @Composable
-internal fun GoldMic(start: () -> Unit) {
+internal fun DashboardMic(start: () -> Unit) {
     Box(Modifier.size(62.dp).pressSpring(.88f).shadow(5.dp, CircleShape)
-        .background(gold, CircleShape).border(1.dp, Color(0x70FFF3C9), CircleShape)
+        .background(MaterialTheme.colorScheme.primary, CircleShape)
         .clickable(role = Role.Button, onClick = start), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_mic), "Start voice capture", Modifier.size(28.dp), tint = Ink)
+        Icon(painterResource(R.drawable.ic_mic), "Start voice capture", Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimary)
     }
 }
 
 @Composable
 private fun Orb(diameter: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.size(diameter).padding(5.dp)
-        .shadow(5.dp, CircleShape, ambientColor = Color(0xFF9E6713), spotColor = Color(0xFF8F5D1E))
-        .background(gold, CircleShape),
-        contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(Brush.radialGradient(listOf(Color(0xAAFFFFFF), Color.Transparent),
-                center = Offset(size.width * .34f, 0f), radius = size.width * .65f))
-        }
-        content()
-    }
+        .shadow(4.dp, CircleShape)
+        .background(MaterialTheme.colorScheme.primary, CircleShape),
+        contentAlignment = Alignment.Center) { content() }
 }
 
 /** Observe the initial pass without consuming events from clicks or scrolling. */
@@ -145,9 +124,10 @@ internal fun Modifier.pressSpring(pressedScale: Float = .92f): Modifier {
 }
 
 @Composable
-internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int> = emptyList(), select: (Int) -> Unit) {
+internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int> = emptyList(),
+                      pagePosition: (() -> Float)? = null, select: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val position by animateFloatAsState(selectedIndex.toFloat(),
+    val position by animateFloatAsState(if (pagePosition == null) selectedIndex.toFloat() else 0f,
         spring(dampingRatio = .69f, stiffness = 410f), label = "selection")
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
         .background(colors.surfaceContainer).padding(4.dp)) {
@@ -156,7 +136,12 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
             androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
         Box(Modifier.matchParentSize()) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(1f / labels.size)
-                .offset { IntOffset((position * cellWidth.toPx()).roundToInt(), 0) }
+                .graphicsLayer {
+                    val progress = pagePosition?.invoke() ?: position
+                    translationX = progress * cellWidth.toPx()
+                    // Stretch slightly in transit, returning to the exact tab width at rest.
+                    scaleX = 1f + .08f * abs(sin(PI.toFloat() * progress))
+                }
                 .shadow(2.dp, RoundedCornerShape(14.dp))
                 .background(colors.surface, RoundedCornerShape(14.dp)))
         }
@@ -184,23 +169,25 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
 
 @Composable
 fun PaperStack() {
+    val ink = MaterialTheme.colorScheme.primary
+    val paper = MaterialTheme.colorScheme.background
     Canvas(Modifier.size(108.dp, 84.dp)) {
         scale(size.width / 132, size.height / 102, pivot = Offset.Zero) {
             val corner = CornerRadius(13f)
             rotate(-16f, Offset(60f,55f)) {
-                drawRoundRect(Brush.linearGradient(listOf(Blue, Ink)), Offset(27f,15f), Size(61f,73f), corner)
+                drawRoundRect(ink, Offset(27f,15f), Size(61f,73f), corner)
             }
             rotate(10f, Offset(75f,50f)) {
-                drawRoundRect(Brush.linearGradient(listOf(Color.White, Color(0xFFB2D6FF))),
+                drawRoundRect(paper,
                     Offset(45f,10f), Size(62f,74f), corner)
-                drawRoundRect(Color.White, Offset(45f,10f), Size(62f,74f), corner, style = Stroke(1f))
+                drawRoundRect(ink, Offset(45f,10f), Size(62f,74f), corner, style = Stroke(2f))
                 repeat(3) {
                     val y = 29f + 10f * it
-                    drawLine(Blue, Offset(59f,y), Offset(if (it == 2) 79f else 93f, y), 3f, StrokeCap.Round)
+                    drawLine(ink, Offset(59f,y), Offset(if (it == 2) 79f else 93f, y), 3f, StrokeCap.Round)
                 }
             }
-            drawCircle(Brush.linearGradient(listOf(Color(0xFF6CAEFF), Navy)), 16f, Offset(99f,77f))
-            drawPath(Path().apply { moveTo(92f,77f); lineTo(97f,82f); lineTo(106f,72f) }, Color.White,
+            drawCircle(ink, 16f, Offset(99f,77f))
+            drawPath(Path().apply { moveTo(92f,77f); lineTo(97f,82f); lineTo(106f,72f) }, paper,
                 style = Stroke(3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
@@ -332,9 +319,9 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
                     liveRegion = LiveRegionMode.Polite
                 }) {
                     when {
-                        saved -> Icon(Icons.Outlined.Check, null, Modifier.size(30.dp), tint = Ink)
-                        busy && !opening -> CircularProgressIndicator(Modifier.size(24.dp), color = Ink, strokeWidth = 2.dp)
-                        else -> Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(26.dp), tint = Ink)
+                        saved -> Icon(Icons.Outlined.Check, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                        busy && !opening -> CircularProgressIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                        else -> Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
                 if (!opening && !consent && !error && !saved && state.phase != Phase.SAVING) {
@@ -344,8 +331,8 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
                     }
                     if (listening) {
                         IconButton(done, Modifier.align(Alignment.CenterEnd).islandControl(-1f, spread.asState()).pressSpring(.82f)
-                            .background(foreground, CircleShape)) {
-                            Icon(Icons.Outlined.Check, "Done speaking", tint = if (dark) Ink else Snow)
+                            .background(foreground.copy(alpha = .08f), CircleShape)) {
+                            Icon(Icons.Outlined.Check, "Done speaking", tint = foreground)
                         }
                     }
                 }
@@ -375,38 +362,27 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
 private fun ListeningWave(hearing: Boolean, spread: Animatable<Float, AnimationVector1D>) {
     val loop = rememberInfiniteTransition(label = "sound")
     val phase by loop.animateFloat(0f, 2f * PI.toFloat(),
-        infiniteRepeatable(tween(2150, easing = LinearEasing)), label = "ribbon")
+        infiniteRepeatable(tween(2150, easing = LinearEasing)), label = "wave")
     val strength by animateFloatAsState(if (hearing) 1f else .54f, spring(.62f, 310f), label = "voice")
-    val dark = isSystemInDarkTheme()
-    val ribbon = remember { Path() }
-    val colors = if (dark) listOf(Color(0xFF5CDAFF),Color(0xFFFFE296),Color(0xFFFF907C))
-        else listOf(Color(0xFF0B97C9),Color(0xFFDD9318),Color(0xFFE55A48))
-    Canvas(Modifier.fillMaxWidth().padding(horizontal = 39.dp).height(78.dp).graphicsLayer {
-        alpha = spread.value
-        scaleX = .18f + spread.value * .82f
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(60.dp).graphicsLayer {
+        alpha = ((spread.value - .38f) / .62f).coerceIn(0f, 1f)
+        scaleX = .45f + spread.value * .55f
     }) {
-        val w = size.width
-        val y = center.y
+        val gap = 38.dp.toPx()
+        val span = center.x - gap
+        val bars = (span / 5.dp.toPx()).toInt()
         val t = phase
-        val arrival = spread.value
-        val energy = strength + (1f - arrival).coerceAtLeast(0f)
-        for (i in 0..2) {
-            val color = colors[i]
-            val x = w * (.5f + .3f * sin(t + i * 2.1f))
-            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .24f * energy), Color.Transparent),
-                Offset(x, y), y * 1.16f), y * 1.16f, Offset(x, y))
-            val shine = Brush.horizontalGradient(listOf(Color.Transparent, color, color, Color.Transparent))
-            for (j in 0..3) {
-                val a = t + i * 2.09f + j * .17f
-                val lift = sin(a) * energy * y
-                val curl = cos(a + t) * energy * y
-                ribbon.reset()
-                ribbon.moveTo(0f, y)
-                ribbon.cubicTo(w*.17f, y, w*.22f, y - lift, w*.35f, y)
-                ribbon.cubicTo(w*.48f, y + lift, w*.52f, y - curl, w*.65f, y)
-                ribbon.cubicTo(w*.78f, y + curl, w*.83f, y, w, y)
-                drawPath(ribbon, shine, alpha = if (j == 0) .93f else .37f,
-                    style = Stroke(if (j == 0) 1.7.dp.toPx() else .9.dp.toPx()))
+        repeat(bars.coerceAtLeast(0)) { i ->
+            val u = (i + .5f) / bars
+            val envelope = sin(PI.toFloat() * u)
+            val beat = .54f + .27f * sin(t * 2 - u * 11) + .19f * cos(t * 3 + u * 21)
+            val h = .4.dp.toPx() + center.y * .88f * strength * envelope * beat
+            val distance = gap + span * u
+            for (side in -1..1 step 2) {
+                val x = center.x + side * distance
+                drawLine(color, Offset(x, center.y - h), Offset(x, center.y + h),
+                    2.5.dp.toPx(), StrokeCap.Round)
             }
         }
     }

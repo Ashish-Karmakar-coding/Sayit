@@ -6,12 +6,15 @@
     <string name="shortcut_name">Voice capture</string>
     <string name="shortcut_summary">Dictate a note or to-do without typing.</string>
     <string name="shortcut_description">Open Quick Notes hands-free capture. Speak after the vibration. The microphone stops after a pause or when you cancel. This shortcut cannot read saved notes.</string>
-    <color name="launcher">#060A1C</color>
+    <color name="launcher">#0B0B0B</color>
+    <color name="page">#F8F8F8</color>
+    <bool name="light_bars">true</bool>
     <style name="Theme.QuickNotes" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#111111</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#F2F2F3</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
         <item name="android:windowSplashScreenBackground">@color/launcher</item>
     </style>
     <style name="Theme.QuickNotes.Capture" parent="Theme.QuickNotes">
