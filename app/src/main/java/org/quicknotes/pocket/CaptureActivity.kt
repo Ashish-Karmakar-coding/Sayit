@@ -12,10 +12,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import android.graphics.drawable.GradientDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.view.Gravity
 import android.view.WindowInsets
-import java.util.function.Consumer
 import kotlin.math.roundToInt
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -41,27 +40,13 @@ class CaptureActivity : ComponentActivity() {
     private val stopTurn = AtomicBoolean()
     private val allowScreenshot = CompletableDeferred<Unit>()
     private var started = false
-    private var blurred by mutableStateOf(false)
     private var capturing = false
     private var spread = 0f
-    private var expanded by mutableStateOf(false)
+    private var pop = 0f
     private var closing by mutableStateOf(false)
-    private val blurListener = Consumer<Boolean> { enabled ->
-        blurred = enabled
-        updateBlur()
-    }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-    private fun updateBlur() {
-        window.decorView.invalidateOutline()
-        window.setBackgroundBlurRadius(if (expanded && blurred && !capturing) dp(26).coerceAtMost(100) else 0)
-    }
-
-    override fun onDestroy() {
-        windowManager.removeCrossWindowBlurEnabledListener(blurListener)
-        super.onDestroy()
-    }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) startConversation()
         else problem("Microphone is off", "Allow microphone access in Android settings to use voice capture.")
@@ -69,8 +54,7 @@ class CaptureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Background blur is scoped to the window. Size that window to the panel,
-        // never to the display, and keep the area behind it fully undimmed.
+        // Only Compose paints the island. The window supplies its soft outline shadow.
         val metrics = windowManager.currentWindowMetrics
         val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -78,22 +62,19 @@ class CaptureActivity : ComponentActivity() {
         window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         window.setLayout(available.coerceIn(1, dp(560)), WindowManager.LayoutParams.WRAP_CONTENT)
         window.attributes = window.attributes.apply { y = dp(12) }
-        window.setBackgroundDrawable(GradientDrawable().apply {
-            setColor(android.graphics.Color.TRANSPARENT)
-            cornerRadius = dp(42).toFloat()
-        })
+        window.setBackgroundDrawable(android.graphics.Color.TRANSPARENT.toDrawable())
+        window.setBackgroundBlurRadius(0)
         window.decorView.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
                 val bounds = islandBounds(androidx.compose.ui.geometry.Size(view.width.toFloat(), view.height.toFloat()),
-                    resources.displayMetrics.density, spread)
+                    resources.displayMetrics.density, spread, pop)
                 outline.setRoundRect(bounds.left.roundToInt(), bounds.top.roundToInt(),
                     bounds.right.roundToInt(), bounds.bottom.roundToInt(), bounds.topLeftCornerRadius.x)
                 // Smoothstep keeps the shadow soft at both ends of the motion.
-                outline.alpha = if (capturing) 0f else .58f * spread * spread * (3f - 2f * spread)
+                outline.alpha = if (capturing) 0f else .42f * spread * spread * (3f - 2f * spread)
             }
         }
-        windowManager.addCrossWindowBlurEnabledListener(blurListener)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
         window.setDimAmount(0f)
         window.isNavigationBarContrastEnforced = false
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -101,15 +82,10 @@ class CaptureActivity : ComponentActivity() {
             NotesTheme {
                 BackHandler { leave() }
                 CaptureScreen(state, closing = closing, onDismissed = { finish() },
-                    onSpread = {
-                        spread = it
+                    onMotion = { scale, width ->
+                        pop = scale.coerceAtLeast(0f)
+                        spread = width
                         window.decorView.invalidateOutline()
-                    },
-                    blurred = expanded && blurred, onExpanded = {
-                        if (!closing) {
-                            expanded = true
-                            updateBlur()
-                        }
                     }, cancel = ::leave, done = {
                     if (!closing) {
                         if (state.phase == Phase.CONSENT) allowScreenshot.complete(Unit) else stopTurn.set(true)
@@ -138,27 +114,31 @@ class CaptureActivity : ComponentActivity() {
             try {
                 app.speech.prepare()
                 var pending: Kind? = null
-                var image: ByteArray? = null
+                val book = app.notebook
+                book.load()
+                var plan: ReminderPlan? = null
+                var destination: Long? = null
+                var label: String? = null
                 var retries = 0
                 while (isActive) {
-                    val question = when (pending) {
+                    val question = if (plan != null) "What time? Say a time with AM or PM." else when (pending) {
                         Kind.NOTE -> "What should I write down?"
                         Kind.TASK -> "What should I add?"
                         null -> if (retries == 0) "I’m listening" else "Note or task?"
                     }
-                    val prompt = when (pending) {
+                    val prompt = if (plan!=null) null else when (pending) {
                         Kind.NOTE -> R.raw.note
                         Kind.TASK -> R.raw.task
                         null -> if (retries == 0) null else R.raw.choice
                     }
-                    state = CaptureState(Phase.PROMPT, question, showQuestion = prompt != null)
+                    state = CaptureState(Phase.PROMPT, question, showQuestion = prompt != null || plan != null)
                     if (prompt != null) play(prompt)
                     stopTurn.set(false)
                     val text = app.speech.listen(stopTurn, pending != null) { stage ->
                         runOnUiThread {
                             if (isActive) when (stage) {
                                 SpeechStage.READY -> {
-                                    state = CaptureState(Phase.LISTENING, question, showQuestion = prompt != null)
+                                    state = CaptureState(Phase.LISTENING, question, showQuestion = prompt != null || plan != null)
                                     buzz(45)
                                 }
                                 SpeechStage.HEARING -> state = state.copy(hearing = true)
@@ -167,7 +147,55 @@ class CaptureActivity : ComponentActivity() {
                         }
                     }
                     ensureActive()
-                    var action = withContext(Dispatchers.Default) { Commands.parse(text, pending) }
+                    val categoryMatch = if (pending == null && plan == null && !locked)
+                        Regex("""(?i) (?:in (?:the )?category|under) (.+?)[.!]?$""").find(text) else null
+                    if (categoryMatch != null) {
+                        label = book.categories.value.find { it.equals(categoryMatch.groupValues[1], true) }
+                        if (label == null && categoryMatch.value.contains("category",true)) { problem("Unknown category", "Create it first in Quick Notes."); return@launch }
+                    }
+                    val command = if (label==null) text else text.take(categoryMatch?.range?.first ?: text.length)
+                    var action = withContext(Dispatchers.Default) { Commands.parse(command, pending) }
+                    val collection = if (pending == null && plan == null) collectionPlan(command) else null
+                    if (collection != null && !collection.shot && locked) {
+                        problem("Unlock to edit collections","Try again after unlocking."); return@launch
+                    }
+                    if (action != Action.Cancel && pending == null) {
+                        plan = SpokenTime.parse(command,plan)
+                        val reminder = plan
+                        if (reminder != null) {
+                            if (reminder.due <= System.currentTimeMillis()) {
+                                if (retries++ >= 2 || text.isBlank()) {
+                                    problem("Time unclear","Try again with a future time and AM or PM."); return@launch
+                                }
+                                continue
+                            }
+                            action = Action.Save(Kind.TASK, reminder.body)
+                        } else if (collection != null) {
+                            if (collection.finish) { book.activate(0); buzz(100); break }
+                            if (collection.create) {
+                                if (book.entries.value.any { it.kind == Kind.NOTE && it.text.substringBefore('\n').equals(collection.name,true) }) {
+                                    problem("Note already exists","Say switch to note followed by its name."); return@launch
+                                }
+                                action = Action.Save(Kind.NOTE,collection.name)
+                            } else {
+                                if (locked) { problem("Unlock to capture","Please unlock your phone."); return@launch }
+                                val target = if (collection.name.isBlank()) book.active() else
+                                    book.entries.value.singleOrNull { it.kind == Kind.NOTE &&
+                                        it.text.substringBefore('\n').trim().trimEnd('.').equals(collection.name,true) }
+                                if (target == null && (collection.name.isNotBlank() || !collection.shot || command.contains("same note",true))) {
+                                    problem("No unique note","Use the exact title or create a named note first."); return@launch
+                                }
+                                destination = target?.id
+                                if (collection.select) { book.activate(checkNotNull(destination)); buzz(100); break }
+                                action = when {
+                                    collection.shot -> Action.Screenshot(collection.body)
+                                    collection.body.lowercase() in listOf("this","this explanation","this text") -> Action.Ask(Kind.NOTE)
+                                    else -> Action.Save(Kind.NOTE,collection.body)
+                                }
+                            }
+                        }
+                    }
+                    var image: ByteArray? = null
                     if (action is Action.Screenshot) {
                         if (locked) {
                             problem("Unlock to capture", "Try again while your phone is unlocked. Nothing saved.")
@@ -184,8 +212,8 @@ class CaptureActivity : ComponentActivity() {
                         image = captureBehindPanel()
                         if (locked) { finish(); return@launch }
                         android.util.Log.i("QuickNotesFrame", "Frame encoded")
-                        action = if (action.caption.isBlank()) Action.Ask(Kind.NOTE)
-                            else Action.Save(Kind.NOTE, action.caption)
+                        if (collection == null) destination = book.active()?.id
+                        action = Action.Save(Kind.NOTE,action.caption)
                     }
                     when (action) {
                         is Action.Screenshot -> error("Screenshot already handled")
@@ -209,13 +237,29 @@ class CaptureActivity : ComponentActivity() {
                         }
                         is Action.Save -> {
                             state = CaptureState(Phase.SAVING, "Saving…", "")
-                            if (image != null && locked) { finish(); return@launch }
-                            app.notebook.save(Entry(kind = action.kind, text = action.text.replaceFirstChar { it.titlecase() }), image)
+                            if ((image != null || destination != null) && locked) { finish(); return@launch }
+                            val body = action.text.replaceFirstChar { it.titlecase() }
+                            val reminder = plan
+                            val target = destination
+                            if (target != null) book.append(target,body,image)
+                            else {
+                                val entry = Entry(kind = action.kind, text = body.ifBlank { "Screenshot" },
+                                    category = label.orEmpty(), manual = label != null,
+                                    due = reminder?.due ?: 0L, repeatDays = reminder?.days ?: 0, alarm = reminder?.alarm ?: false)
+                                val id = book.save(entry,image)
+                                if (!locked && action.kind == Kind.NOTE) book.activate(id)
+                            }
+                            if (reminder != null && !Alerts.enabled(app)) {
+                                problem("Task saved", "Enable notifications in Quick Notes to receive reminders."); return@launch
+                            }
                             val note = action.kind == Kind.NOTE
                             state = CaptureState(Phase.SAVED, if (note) "Note saved" else "To-do added")
                             buzz(100)
                             play(if (note) R.raw.saved_note else R.raw.saved_task)
-                            delay(550)
+                            if (reminder != null && !locked) {
+                                state = CaptureState(Phase.SAVED, reminderLabel(reminder.due), showQuestion=true)
+                                delay(1500)
+                            } else delay(550)
                             break
                         }
                     }
@@ -228,7 +272,8 @@ class CaptureActivity : ComponentActivity() {
                 problem(failure.reason, failure.hint)
             } catch (_: LinkageError) {
                 problem("Voice engine unavailable", "This device cannot load the offline recognition library.")
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                android.util.Log.e("QuickNotes","Capture failed: " + failure.javaClass.simpleName)
                 if (state.phase == Phase.SAVING) problem("Couldn’t save", "Check available storage and try again.")
                 else problem("Couldn’t listen", "Check microphone access and storage. Close other recording apps and try again.")
             }
@@ -243,7 +288,7 @@ class CaptureActivity : ComponentActivity() {
         content.alpha = 0f
         capturing = true
         try {
-            updateBlur()
+            window.decorView.invalidateOutline()
             delay(100)
             if (locked) throw ScreenFailure("Screen locked", "Unlock and try again.")
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -253,7 +298,7 @@ class CaptureActivity : ComponentActivity() {
         } finally {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             capturing = false
-            updateBlur()
+            window.decorView.invalidateOutline()
             content.alpha = original
         }
     }
@@ -294,8 +339,6 @@ class CaptureActivity : ComponentActivity() {
     private fun dismissPanel() {
         if (closing || isFinishing) return
         closing = true
-        expanded = false
-        updateBlur()
     }
 
     private fun leave() {

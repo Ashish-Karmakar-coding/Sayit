@@ -124,10 +124,10 @@ internal fun encodeScreen(bitmap: Bitmap): ByteArray? {
 }
 
 @Composable
-fun Attachment(id: Long) {
+fun Attachment(id: Long, part: Long) {
     val app = LocalContext.current.applicationContext as QuickNotes
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id) {
-        val data = app.notebook.attachment(id) ?: return@produceState
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, part) {
+        val data = app.notebook.attachment(id,part) ?: return@produceState
         value = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap() }
     }
     var expanded by remember { mutableStateOf(false) }
@@ -138,7 +138,7 @@ fun Attachment(id: Long) {
         Text("View screenshot", Modifier.padding(horizontal = 12.dp))
     }
     Spacer(Modifier.height(12.dp))
-    if (expanded) Dialog(onDismissRequest = { expanded = false }) {
+    if (expanded) Dialog(onDismissRequest = { expanded = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
         Column {
             Image(bitmap, "Screenshot", Modifier.fillMaxWidth().weight(1f))
             Button({ expanded = false }, Modifier.fillMaxWidth()) { Text("Close") }

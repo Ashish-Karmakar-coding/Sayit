@@ -68,20 +68,12 @@ fun WaveMark(modifier: Modifier, color: Color) {
 }
 
 @Composable
-private fun Glass(modifier: Modifier, blurred: Boolean, hasText: Boolean, content: @Composable BoxScope.() -> Unit) {
+private fun Glass(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(42.dp)
-    // Keep text legible on both a black video and a white document, including
-    // in battery saver where Android can switch off compositor blur at runtime.
+    // Motion changes only geometry. Keep the same material even without compositor blur.
     val tint = if (dark) Color(0xFF202020) else Color.White
-    val target = when {
-        hasText -> if (blurred) .76f else .84f
-        !blurred -> .69f
-        dark -> .59f
-        else -> .50f
-    }
-    val opacity by animateFloatAsState(target, tween(210), label = "frost")
-    Box(modifier.clip(shape).background(tint.copy(alpha = opacity)), content = content)
+    Box(modifier.clip(shape).background(tint.copy(alpha = .72f)), content = content)
 }
 
 @Composable
@@ -213,7 +205,7 @@ internal fun Modifier.enterPage(): Modifier {
 }
 
 // The native shadow and Compose clip must describe the same silhouette.
-internal fun islandBounds(size: Size, density: Float, progress: Float): RoundRect {
+internal fun islandBounds(size: Size, density: Float, progress: Float, pop: Float = 1f): RoundRect {
     val diameter = minOf(70f * density, size.minDimension)
     val mid = minOf(size.height / 2f, 49f * density)
     val remaining = 1f - progress
@@ -221,19 +213,22 @@ internal fun islandBounds(size: Size, density: Float, progress: Float): RoundRec
     val top = (mid - diameter / 2f) * remaining
     val bottom = size.height - (size.height - mid - diameter / 2f) * remaining
     val radius = diameter / 2f * remaining + 42f * density * progress
-    return RoundRect(Rect(dx, top, size.width - dx, bottom), CornerRadius(radius))
+    val x = size.width / 2f
+    val y = mid + (1f - pop) * 32f * density
+    val halfWidth = (x - dx) * pop
+    return RoundRect(Rect(x - halfWidth, y + (top - mid) * pop,
+        x + halfWidth, y + (bottom - mid) * pop), CornerRadius(radius * pop))
 }
 
 // Reveal the glass from the centre without stretching the glyph or resizing
 // the Android window on each frame. The controls travel with the ends.
 private fun Modifier.islandReveal(pop: State<Float>, spread: State<Float>) =
     graphicsLayer {
-        val scale = .24f + pop.value * .76f
+        val scale = pop.value.coerceAtLeast(0f)
         scaleX = scale
         scaleY = scale
         transformOrigin = TransformOrigin(.5f, (49.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(.5f))
         translationY = (1f - pop.value) * 32.dp.toPx()
-        alpha = (pop.value * 1.36f).coerceIn(0f, 1f)
     }.drawWithCache {
         val mask = Path()
         onDrawWithContent {
@@ -259,9 +254,9 @@ private fun Modifier.islandControl(side: Float, spread: State<Float>) = offset {
 
 @Composable
 fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
-                  blurred: Boolean = false, onExpanded: () -> Unit = {},
+                  onExpanded: () -> Unit = {},
                   closing: Boolean = false, onDismissed: () -> Unit = {},
-                  onSpread: (Float) -> Unit = {}) {
+                  onMotion: (Float, Float) -> Unit = { _, _ -> }) {
     val dark = isSystemInDarkTheme()
     val foreground = if (dark) Color.White else Ink
     val listening = state.phase == Phase.LISTENING
@@ -271,7 +266,7 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
     val saved = state.phase == Phase.SAVED
     val entrance = remember { Animatable(0f) }
     val spread = remember { Animatable(0f) }
-    val reportSpread by rememberUpdatedState(onSpread)
+    val motion by rememberUpdatedState(onMotion)
     val expanded by rememberUpdatedState(onExpanded)
     val dismissed by rememberUpdatedState(onDismissed)
     // Both tracks run on the Compose frame clock. Changing direction cancels
@@ -280,7 +275,7 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
         if (closing) {
             val foldMs = (315 * spread.value).roundToInt()
             if (foldMs > 0) {
-                spread.animateTo(0f, tween(foldMs, easing = CubicBezierEasing(.36f, 0f, .18f, 1f))) { reportSpread(value) }
+                spread.animateTo(0f, tween(foldMs, easing = CubicBezierEasing(.36f, 0f, .18f, 1f))) { motion(entrance.value, value) }
             }
             val start = entrance.value
             if (start > 0f) {
@@ -289,13 +284,13 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
                     start at 0 using FastOutSlowInEasing
                     (start * 1.075f) at 76 using CubicBezierEasing(.42f, 0f, .46f, 1f)
                     0f at 235
-                })
+                }) { motion(value, spread.value) }
             }
             dismissed()
         } else {
             // Overlap the circle's spring with the horizontal reveal. Keep
             // the rebound inside the window so its rounded ends never clip.
-            launch { entrance.animateTo(1f, spring(dampingRatio = .51f, stiffness = 465f)) }
+            launch { entrance.animateTo(1f, spring(dampingRatio = .51f, stiffness = 465f)) { motion(value, spread.value) } }
             val settle = CubicBezierEasing(.36f, 0f, .4f, 1f)
             spread.animateTo(1f, keyframes {
                 durationMillis = 810
@@ -306,7 +301,7 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
                 1f at 649 using settle
                 .985f at 725 using settle
                 1f at 810
-            }) { reportSpread(value) }
+            }) { motion(entrance.value, value) }
             expanded()
         }
     }
@@ -318,8 +313,7 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
         else -> 1f
     }, spring(.48f, 360f), label = "mic response")
     val resize = if (consent || error) Modifier else Modifier.animateContentSize(spring(.87f, 460f))
-    Glass(Modifier.widthIn(max = 560.dp).fillMaxWidth().islandReveal(entrance.asState(), spread.asState()).then(resize),
-        blurred, consent || error || (state.showQuestion && !state.hearing)) {
+    Glass(Modifier.widthIn(max = 560.dp).fillMaxWidth().islandReveal(entrance.asState(), spread.asState()).then(resize)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(78.dp), contentAlignment = Alignment.Center) {

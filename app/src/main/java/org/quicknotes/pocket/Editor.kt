@@ -1,6 +1,10 @@
 package org.quicknotes.pocket
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -15,20 +19,24 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.*
 
 val entrySaver = listSaver<Entry?, Any>(
-    save = { if (it == null) emptyList() else listOf(it.id, it.kind.name, it.text, it.done, it.created, it.hasImage) },
-    restore = { Entry(it[0] as Long, Kind.valueOf(it[1] as String), it[2] as String, it[3] as Boolean, it[4] as Long, it[5] as Boolean) }
+    save = { if (it == null) emptyList() else listOf(it) },
+    restore = { it.firstOrNull() as? Entry }
 )
 
 @Composable
 fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry) -> Unit, delete: (Entry) -> Unit) {
     var text by rememberSaveable { mutableStateOf(original.text) }
     var kind by rememberSaveable { mutableStateOf(original.kind) }
+    val bookContext = LocalContext.current
+    val book = (LocalContext.current.applicationContext as QuickNotes).notebook
+    val labels by book.categories.collectAsState()
+    var draft by rememberSaveable { mutableStateOf(original) }
     var discard by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val colors = MaterialTheme.colorScheme
     fun back() {
         if (saving) return
-        if (text != original.text || (original.id != 0L && kind != original.kind)) discard = true
+        if (draft != original || text != original.text || (original.id != 0L && kind != original.kind)) discard = true
         else onBack()
     }
     BackHandler { back() }
@@ -41,23 +49,67 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
                     IconButton({ delete(original) }, enabled = !saving) { Icon(Icons.Outlined.Delete, "Delete") }
                 }
                 Spacer(Modifier.width(8.dp))
-                Button({ onSave(original.copy(text = text, kind = kind)) }, Modifier.pressSpring(), enabled = !saving && text.isNotBlank()) {
+                Button({ onSave(draft.copy(text = text, kind = kind)) }, Modifier.pressSpring(), enabled = !saving && text.isNotBlank()) {
                     Text(if (saving) "Saving…" else "Save")
                 }
             }
             Segments(Kind.entries.map { it.label }, kind.ordinal) { kind = Kind.entries[it] }
-            Spacer(Modifier.height(22.dp))
-            if (original.hasImage) Attachment(original.id)
-            BasicTextField(text, { text = it }, Modifier.weight(1f).fillMaxWidth().focusRequester(focus),
-                enabled = !saving, cursorBrush = SolidColor(colors.primary),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground, fontSize = 19.sp, lineHeight = 29.sp),
-                decorationBox = { input ->
-                    Box(Modifier.fillMaxSize()) {
-                        if (text.isEmpty()) Text(if (kind == Kind.NOTE) "Write a note…" else "What needs doing?",
-                            fontSize = 19.sp, color = colors.onSurfaceVariant)
-                        input()
+            LazyColumn(Modifier.weight(1f)) {
+                item {
+                    Pills(listOf("Auto") + labels, if (draft.manual) draft.category else "Auto") {
+                        draft = draft.copy(category=it,manual=it!="Auto")
                     }
-                })
+                    if (kind==Kind.TASK) ReminderOptions(draft.due,draft.repeatDays,draft.alarm) { due,repeat,alarm ->
+                        draft = draft.copy(due=due,repeatDays=repeat,alarm=alarm,fired=false,snooze=0)
+                    }
+                    if (original.id!=0L && original.kind==Kind.NOTE && kind==Kind.NOTE) {
+                        TextButton({
+                            book.activate(original.id)
+                            android.widget.Toast.makeText(bookContext,"Collecting here for 30 minutes",android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text("Collect screenshots here") }
+                    }
+                }
+                item {
+                    BasicTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus),
+                        enabled = !saving, cursorBrush = SolidColor(colors.primary),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground, fontSize = 19.sp, lineHeight = 29.sp),
+                        decorationBox = { input ->
+                            Box(Modifier.fillMaxWidth()) {
+                                if (text.isEmpty()) Text(if (kind == Kind.NOTE) "Write a note…" else "What needs doing?",
+                                    fontSize = 19.sp, color = colors.onSurfaceVariant)
+                                input()
+                            }
+                        })
+                }
+                items(draft.parts, key={ it.id }) { p ->
+                    Column(Modifier.animateItem().padding(bottom=18.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            if (p.image) Attachment(original.id,p.id)
+                            Spacer(Modifier.weight(1f))
+                            if (draft.parts.size>1) Text("≡",Modifier.pointerInput(p.id) {
+                                var distance = 0f
+                                detectDragGesturesAfterLongPress(onDragStart={distance=0f}) { change,offset ->
+                                    change.consume()
+                                    distance += offset.y
+                                    if (kotlin.math.abs(distance)>48.dp.toPx()) {
+                                        val list = draft.parts.toMutableList()
+                                        val from = list.indexOfFirst { it.id==p.id }
+                                        val to = from + if (distance>0) 1 else -1
+                                        if (to in list.indices) {
+                                            list.add(to,list.removeAt(from))
+                                            draft=draft.copy(parts=list)
+                                        }
+                                        distance=0f
+                                    }
+                                }
+                            }.padding(16.dp),fontSize=24.sp)
+                        }
+                        OutlinedTextField(p.caption,{ v ->
+                            draft=draft.copy(parts=draft.parts.map { if (it.id==p.id) it.copy(caption=v) else it })
+                        }, Modifier.fillMaxWidth(),label={Text(if (p.image) "Caption" else "Text")})
+                    }
+                }
+            }
         }
     }
     if (original.id == 0L) LaunchedEffect(Unit) { focus.requestFocus() }

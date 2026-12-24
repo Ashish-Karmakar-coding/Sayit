@@ -70,6 +70,24 @@ class CaptureTest {
         assertEquals(0f, ui.activity.window.attributes.dimAmount, 0f)
     }
 
+    @Test fun onlyTheIslandPaintsTheWindow() {
+        ui.onNodeWithContentDescription("Done speaking").assertIsDisplayed()
+        ui.runOnIdle {
+            val decor = ui.activity.window.decorView
+            val background = decor.background as android.graphics.drawable.ColorDrawable
+            assertEquals(android.graphics.Color.TRANSPARENT, background.color)
+            val bitmap = decor.drawToBitmap()
+            for (x in listOf(1, bitmap.width - 2)) {
+                for (y in listOf(1, bitmap.height - 2)) {
+                    assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(x, y)))
+                }
+            }
+            val outline = android.graphics.Outline()
+            decor.outlineProvider.getOutline(decor, outline)
+            assertTrue(outline.radius > 0f && outline.alpha in 0.01f..0.45f)
+        }
+    }
+
     @Test fun noListeningCopy() {
         ui.onNodeWithContentDescription("Done speaking").assertIsDisplayed()
         ui.onNodeWithContentDescription("Cancel").assertIsDisplayed()
@@ -108,21 +126,18 @@ class CaptureTest {
         assertEquals("The meeting starts at eight", entry.text)
     }
 
-    @Test fun screenshotRequiresOptInAndCaption() {
+    @Test fun screenshotRequiresOptInThenSavesImmediately() {
         val application = app
         say("take a screenshot")
         awaitPrompt("Allow & capture")
         assertEquals(0, application.shots)
         ui.onNodeWithText("Allow & capture").performClick()
         ui.runOnIdle { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250)) }
-        awaitPrompt("What should I write down?")
+        ui.waitUntil(5000) { application.notebook.entries.value.isNotEmpty() }
         assertEquals(1, application.shots)
-        assertTrue(application.notebook.entries.value.isEmpty())
-        say("read this tomorrow")
-        ui.waitUntil(5000) { app.notebook.entries.value.isNotEmpty() }
         val note = application.notebook.entries.value.single()
         assertTrue(note.hasImage)
-        assertEquals("Read this tomorrow", note.text)
+        assertEquals("Screenshot",note.text)
     }
 
     @Test fun protectedScreenRestoresPanelWithoutSaving() {
@@ -142,18 +157,41 @@ class CaptureTest {
         assertTrue(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
     }
 
-    @Test fun cancelScreenshotBeforeSaving() {
+    @Test fun cancelScreenshotBeforeConsent() {
+        val application = app
+        say("take a screenshot")
+        awaitPrompt("Allow & capture")
+        ui.onNodeWithText("Cancel").performClick()
+        ui.waitForIdle()
+        assertEquals(0, application.shots)
+        assertTrue(application.notebook.entries.value.isEmpty())
+    }
+
+    @Test fun namedScreenshotGoesToExistingNote() {
         val application = app
         application.preferences.edit { putBoolean("screenshots", true) }
-        say("take a screenshot")
+        val id = kotlinx.coroutines.runBlocking { application.notebook.save(Entry(text="Python")) }
+        say("Take a screenshot and add it to Python with the caption loops")
         ui.waitUntil(5000) {
             shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
-            application.shots == 1
+            application.notebook.entries.value.singleOrNull()?.hasImage == true
         }
-        awaitPrompt("What should I write down?")
-        ui.onNodeWithContentDescription("Cancel").performClick()
-        ui.waitForIdle()
-        assertTrue(application.notebook.entries.value.isEmpty())
+        val saved = application.notebook.entries.value.single()
+        assertEquals(id,saved.id)
+        assertEquals("Loops",saved.parts.single().caption)
+    }
+
+    @Test fun asksForMissingTime() {
+        val book = app.notebook
+        say("remind me tomorrow to call mom")
+        awaitPrompt("What time? Say a time with AM or PM.")
+        say("9 AM")
+        ui.waitUntil(5000) { book.entries.value.isNotEmpty() ||
+            ui.onAllNodesWithText("Couldn’t listen").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(ui.onRoot().printToString(),book.entries.value.isNotEmpty())
+        val saved=book.entries.value.single()
+        assertEquals("Call mom",saved.text)
+        assertTrue(saved.due > System.currentTimeMillis())
     }
 
     @Test fun twoStepTask() {

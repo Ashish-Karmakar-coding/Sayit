@@ -37,7 +37,7 @@ class HomeTest {
         val shadow = org.robolectric.Shadows.shadowOf(ui.activity)
         ui.onNodeWithText("Tap to speak").assertDoesNotExist()
         ui.onNodeWithText("Voice capture").assertDoesNotExist()
-        ui.onNodeWithText("All").assertDoesNotExist()
+        ui.onNodeWithText("All").assertIsDisplayed()
         for (section in listOf("Notes", "To-dos")) {
             ui.onNodeWithText(section).performClick()
             val mic = ui.onNodeWithContentDescription("Start voice capture")
@@ -116,6 +116,19 @@ class HomeTest {
             if (i == 78) ui.runOnIdle { closing.value = true }
             ui.mainClock.advanceTimeBy(16)
             val frame = ui.runOnIdle { panel.drawToBitmap() }
+            // Sample inside the glass rim above the opaque mic. Ignore antialiased edges.
+            val column = frame.width / 2
+            val top = (0 until frame.height).firstOrNull { y ->
+                android.graphics.Color.alpha(frame.getPixel(column, y)) > 0
+            }
+            val bottom = (0 until frame.height).lastOrNull { y ->
+                android.graphics.Color.alpha(frame.getPixel(column, y)) > 0
+            }
+            // Below 36 px the scaled rim has no reliable interior sample.
+            if (top != null && bottom != null && bottom - top >= 36) {
+                val alpha = android.graphics.Color.alpha(frame.getPixel(column, top + 2))
+                org.junit.Assert.assertTrue("Tint changed at $i: $alpha", alpha in 182..185)
+            }
             val mid = frame.height / 2
             val pixels = (0 until frame.width).filter { android.graphics.Color.alpha(frame.getPixel(it, mid)) > 100 }
             widths += pixels.size
@@ -212,6 +225,27 @@ class HomeTest {
         ui.onNodeWithText("New note").assertIsDisplayed()
         ui.onNodeWithText("To-dos").performClick()
         ui.onNodeWithText("To-dos").assertIsSelected()
+    }
+
+    @Test fun reminderFiltersAndManualLabel() {
+        val book = (ui.activity.application as QuickNotes).notebook
+        val now = System.currentTimeMillis()
+        kotlinx.coroutines.runBlocking {
+            book.save(Entry(kind=Kind.TASK,text="Project review",due=now+3600000))
+            book.save(Entry(kind=Kind.TASK,text="Book flight",due=now-3600000))
+        }
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithText("Upcoming").performClick()
+        ui.onNodeWithText("Project review").assertIsDisplayed()
+        ui.onNodeWithText("Book flight").assertDoesNotExist()
+        ui.onNodeWithText("Overdue").performClick()
+        ui.onNodeWithText("Book flight").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Daily").performClick()
+        ui.onNodeWithText("Alarm sound").performClick()
+        ui.onNodeWithText("Health").performClick()
+        screen("reminder")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(5000) { book.entries.value.any { it.manual && it.category=="Health" && it.alarm && it.repeatDays==1 } }
     }
 
     @Test fun createSearchCompleteAndDelete() {

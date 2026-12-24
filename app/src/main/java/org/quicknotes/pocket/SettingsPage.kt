@@ -63,6 +63,9 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
                 IconButton(back, Modifier.pressSpring()) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Text("Settings", fontSize = 30.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Medium)
             }
+            Text("Reminders", fontSize=21.sp, fontWeight=FontWeight.Medium)
+            AlertAccess()
+            TextButton({ open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)) }) { Text("Notification settings") }
             Text("Hands-free capture", fontSize = 21.sp, letterSpacing = (-.5).sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (microphone) "Microphone allowed" else "Allow the microphone first",
