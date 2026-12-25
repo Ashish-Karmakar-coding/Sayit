@@ -116,6 +116,64 @@ class NotebookTest {
         assertFalse(daily.toggle().done)
     }
 
+    @Test fun voiceFolderIsAtomicAndExpires() = runBlocking {
+        val book=Notebook(RuntimeEnvironment.getApplication())
+        assertTrue(runCatching { book.saveScreenshot(null,"Trips",byteArrayOf()) }.isFailure)
+        book.load()
+        assertTrue(book.folders.value.isEmpty())
+        book.saveScreenshot(null,"Trips",byteArrayOf(1))
+        assertEquals("Trips",book.saveScreenshot(null,"trips",byteArrayOf(2)))
+        val album=book.folders.value.single()
+        assertEquals(2,album.pictures.size)
+        assertEquals(album,book.recentFolder())
+        book.selectFolder(album.id,1000L)
+        assertEquals(null,book.recentFolder(1801000L))
+        book.close()
+    }
+
+    @Test fun backupRoundTripAndAtomicRollback() = runBlocking {
+        val context=RuntimeEnvironment.getApplication()
+        val book=Notebook(context)
+        val original=ByteArray(2100000).also { java.util.Random(9).nextBytes(it) }
+        val album=book.createAlbum("Invoices")
+        book.addPhoto(album,original)
+        book.label(null,"Design")
+        val note=book.save(Entry(text="Layout",manual=true,category="Design"),byteArrayOf(1,2,3))
+        book.append(note,"second",byteArrayOf(4,5))
+        val due=System.currentTimeMillis()+3600000
+        book.save(Entry(kind=Kind.TASK,text="Review",due=due,repeatDays=7,alarm=true))
+        val out=java.io.ByteArrayOutputStream()
+        book.exportBackup(out)
+        val bytes=out.toByteArray()
+        book.entries.value.forEach { book.delete(it) }
+        book.removePhoto(book.folders.value.single().pictures.single())
+        book.removeAlbum(album)
+        book.label("Design","")
+        book.save(Entry(text="Keep local"))
+        val broken=bytes.copyOf(bytes.size-6)
+        assertTrue(runCatching { book.importBackup(broken.inputStream()) }.isFailure)
+        book.load()
+        assertEquals("Keep local",book.entries.value.single().text)
+        assertTrue(book.folders.value.isEmpty())
+        assertEquals(2,book.importBackup(bytes.inputStream()).size)
+        assertEquals(0,book.importBackup(bytes.inputStream()).size)
+        val restored=book.entries.value.single { it.text=="Layout" }
+        assertEquals("Design",restored.category)
+        assertEquals("second",restored.parts.last().caption)
+        assertArrayEquals(byteArrayOf(4,5),book.attachment(restored.id,restored.parts.last().id))
+        assertArrayEquals(original,book.picture(book.folders.value.single().pictures.single()))
+        val task=book.entries.value.single { it.kind==Kind.TASK }
+        assertTrue(task.due==due && task.repeatDays==7 && task.alarm)
+        assertEquals(3,book.entries.value.size)
+        book.append(restored.id,"new screenshot",byteArrayOf(9))
+        val newer=java.io.ByteArrayOutputStream().also { book.exportBackup(it) }.toByteArray()
+        book.delete(restored)
+        book.importBackup(bytes.inputStream())
+        repeat(2) { book.importBackup(newer.inputStream()) }
+        assertEquals(3,book.entries.value.single { it.text=="Layout" }.parts.size)
+        book.close()
+    }
+
     @Test fun systemShortcutIsRegisteredAndNoNetworkPermission() {
         val app = RuntimeEnvironment.getApplication()
         val pm = app.packageManager

@@ -141,7 +141,7 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
         spring(dampingRatio = .76f, stiffness = 295f), label = "selection")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cellWidth = maxWidth / labels.size
-        val showCounts = counts.size == labels.size && counts.any { it > 0 } && maxWidth > 285.dp &&
+        val showCounts = counts.size == labels.size && counts.any { it > 0 } && maxWidth > (if (labels.size==3) 342.dp else 285.dp) &&
             androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomStart) {
             HorizontalDivider(color = colors.outlineVariant, thickness = .7.dp)
@@ -149,7 +149,7 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
                 .graphicsLayer {
                     val raw = pagePosition?.invoke() ?: position
                     val progress = raw.coerceIn(0f, labels.lastIndex.toFloat())
-                    val travel = sin(PI.toFloat() * progress).coerceAtLeast(0f)
+                    val travel = abs(sin(PI.toFloat() * progress))
                     translationX = progress * cellWidth.toPx()
                     scaleX = .65f + .29f * travel - abs(raw - progress)
                 }

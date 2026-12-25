@@ -1,7 +1,5 @@
 package org.quicknotes.pocket
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import androidx.core.net.toUri
 import android.provider.Settings
@@ -92,19 +90,18 @@ fun AlertAccess() {
 
 @Composable
 fun ReminderOptions(due:Long, repeat:Int, alarm:Boolean, update:(Long,Int,Boolean)->Unit) {
-    val context = LocalContext.current
-    val date = if (due==0L) ZonedDateTime.now().plusHours(1) else Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault())
+    var picking by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    if (picking) ReminderPicker(due, close = { picking=false }) { value ->
+        update(value,repeat,alarm)
+        picking=false
+    }
     Column {
         Row(verticalAlignment=Alignment.CenterVertically) {
             TextButton({
-                DatePickerDialog(context,{ _,y,m,d ->
-                    TimePickerDialog(context,{ _,h,min ->
-                        val value = LocalDateTime.of(y,m+1,d,h,min).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        if (value > System.currentTimeMillis()) update(value,repeat,alarm)
-                        else android.widget.Toast.makeText(context,"Choose a future time",android.widget.Toast.LENGTH_SHORT).show()
-                    },date.hour,date.minute,false).show()
-                },date.year,date.monthValue-1,date.dayOfMonth).show()
-            }) { Text(if (due==0L) "+ Set reminder" else reminderLabel(due)) }
+                focus.clearFocus()
+                picking=true
+            }, Modifier.pressSpring(.96f)) { Text(if (due==0L) "+ Set reminder" else reminderLabel(due)) }
             if (due!=0L) TextButton({ update(0L,0,false) }) { Text("Remove") }
         }
         if (due!=0L) {

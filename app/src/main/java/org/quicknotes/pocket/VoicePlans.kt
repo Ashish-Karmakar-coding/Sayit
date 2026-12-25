@@ -68,6 +68,39 @@ object SpokenTime {
     }
 }
 
+internal data class PictureRequest(val name:String="", val create:Boolean=false, val current:Boolean=false)
+
+// Require both a capture command and a folder destination. Ordinary note dictation
+// and captions that happen to mention folders must never trigger a second action.
+internal fun pictureRequest(speech:String):PictureRequest? {
+    val words=speech.trim().trimEnd('.','!','?').replace(Regex("[,:;]+")," ")
+        .replace(Regex("""\s+""")," ").trim()
+    val start=Regex("""(?i)^(?:please )?(?:(?:take|capture|grab|save|snap|add|attach) (?:a |another |the |this )?)?screen[ -]?shot(?: (?:of )?(?:this screen|the screen|this))?\.? (?:and then |and |then )?""")
+    val rest=words.removePrefix(start.find(words)?.value ?: return null)
+    val destination=rest.replaceFirst(Regex("""(?i)^(?:(?:save|store|put|add|move|file) (?:it |this |that |the (?:picture|screenshot|photo) )?)?(?:to|in|into|under) """),"")
+    val make=Regex("""(?i)^(?:make|create|start) (?:me )?(?:a |the )?(?:new )?(?:picture |photo )?folder\b""").find(rest)
+    if(make==null && rest==destination) return null
+    if(Regex("""(?i)^(?:my |the )?(?:note|notes|collection)\b""").containsMatchIn(destination)) return null
+    if(destination.matches(Regex("""(?i)(?:the )?(?:same|this|that|current|last|active|open) folder""")))
+        return PictureRequest(current=true)
+    val target=if(make!=null) rest.removePrefix(make.value).trim() else destination
+    val prefix=Regex("""(?i)^(?:the |my |a )?(new )?(?:picture |photo )?folder\b""").find(target)
+    val suffix=Regex("""(?i)^(?:the |my |a )?(new )?(.+?) folder$""").matchEntire(target)
+    if(make==null && prefix==null && suffix==null) return null
+    if(Regex("""(?i)\b(no|don't|don’t|dont|not|never|without|avoid|cancel|stop|discard)\b""").containsMatchIn(words))
+        return PictureRequest()
+    val create=make!=null || (prefix ?: suffix)?.groupValues?.get(1)?.isNotEmpty()==true
+    val raw=when {
+        make!=null -> target
+        prefix!=null -> target.removePrefix(prefix.value).trim()
+        else -> checkNotNull(suffix).groupValues[2]
+    }
+    val name=raw.replaceFirst(Regex("""(?i)^(?:called|named|titled|by the name of)(?: |$)"""),"")
+        .replace(Regex("""(?i) (?:and then |and |then )?(?:save|store|put|add) (?:it|this|the (?:screenshot|picture|photo))(?: there| here| in it| (?:in|to) (?:this|that|the) folder| to it)?$"""),"")
+        .replace(Regex("(?i) please$"),"").trim(' ','"','“','”')
+    return PictureRequest(name,create)
+}
+
 data class CollectionPlan(val name: String = "", val body: String = "", val shot: Boolean = false,
                           val create: Boolean = false, val finish: Boolean = false, val select: Boolean = false)
 

@@ -167,6 +167,63 @@ class CaptureTest {
         assertTrue(application.notebook.entries.value.isEmpty())
     }
 
+    @Test fun screenshotGoesDirectlyToFolder() {
+        val application = app
+        application.preferences.edit { putBoolean("screenshots", true) }
+        val book=application.notebook
+        kotlinx.coroutines.runBlocking { book.createAlbum("Receipts") }
+        say("Take a screenshot and save it to folder Receipts")
+        ui.waitUntil(5000) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            book.folders.value.single().pictures.isNotEmpty()
+        }
+        assertTrue(book.entries.value.isEmpty())
+        assertArrayEquals(byteArrayOf(9,8,7), kotlinx.coroutines.runBlocking {
+            book.picture(book.folders.value.single().pictures.single())
+        })
+    }
+
+    @Test fun createsPictureFolderOnlyAfterConsent() {
+        val application=app
+        val book=application.notebook
+        say("Take a screenshot of this and make a folder named Travel Ideas.")
+        awaitPrompt("Allow & capture")
+        assertTrue(book.folders.value.isEmpty())
+        ui.onNodeWithText("Allow & capture").performClick()
+        ui.waitUntil(5000) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            book.folders.value.singleOrNull()?.pictures?.size==1
+        }
+        assertEquals("Travel Ideas",book.folders.value.single().name)
+        assertEquals(1,application.shots)
+        assertTrue(book.entries.value.isEmpty())
+    }
+
+    @Test fun currentFolderWinsOverActiveNote() {
+        val application=app
+        application.preferences.edit { putBoolean("screenshots",true) }
+        val book=application.notebook
+        kotlinx.coroutines.runBlocking {
+            book.activate(book.save(Entry(text="Work")))
+            book.selectFolder(book.createAlbum("Work"))
+        }
+        say("Take a screenshot of this and save it to this folder")
+        ui.waitUntil(5000) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            book.folders.value.single().pictures.size==1
+        }
+        assertFalse(book.entries.value.single().hasImage)
+    }
+
+    @Test fun missingFolderNeverFallsBackToNotes() {
+        val application=app
+        application.preferences.edit { putBoolean("screenshots",true) }
+        say("Take a screenshot of this and save it to the Missing folder")
+        awaitPrompt("Folder not found")
+        assertEquals(0,application.shots)
+        assertTrue(application.notebook.entries.value.isEmpty())
+    }
+
     @Test fun namedScreenshotGoesToExistingNote() {
         val application = app
         application.preferences.edit { putBoolean("screenshots", true) }

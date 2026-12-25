@@ -147,7 +147,8 @@ class CaptureActivity : ComponentActivity() {
                         }
                     }
                     ensureActive()
-                    val categoryMatch = if (pending == null && plan == null && !locked)
+                    val picture = if (pending==null && plan==null) pictureRequest(text) else null
+                    val categoryMatch = if (picture==null && pending == null && plan == null && !locked)
                         Regex("""(?i) (?:in (?:the )?category|under) (.+?)[.!]?$""").find(text) else null
                     if (categoryMatch != null) {
                         label = book.categories.value.find { it.equals(categoryMatch.groupValues[1], true) }
@@ -155,7 +156,8 @@ class CaptureActivity : ComponentActivity() {
                     }
                     val command = if (label==null) text else text.take(categoryMatch?.range?.first ?: text.length)
                     var action = withContext(Dispatchers.Default) { Commands.parse(command, pending) }
-                    val collection = if (pending == null && plan == null) collectionPlan(command) else null
+                    val collection = if (picture==null && pending == null && plan == null) collectionPlan(command) else null
+                    var photoFolder: Album? = null
                     if (collection != null && !collection.shot && locked) {
                         problem("Unlock to edit collections","Try again after unlocking."); return@launch
                     }
@@ -170,6 +172,19 @@ class CaptureActivity : ComponentActivity() {
                                 continue
                             }
                             action = Action.Save(Kind.TASK, reminder.body)
+                        } else if (picture!=null) {
+                            if (locked) { problem("Unlock to capture","Please unlock your phone."); return@launch }
+                            if (!picture.current && (picture.name.isBlank() || picture.name.length>64)) {
+                                problem("Folder name unclear","Say a folder name up to 64 characters."); return@launch
+                            }
+                            photoFolder=if(picture.current) book.recentFolder() else
+                                book.folders.value.singleOrNull { it.name.equals(picture.name,true) }
+                            if(photoFolder==null && !picture.create) {
+                                if(picture.current) problem("No recent folder","Open a folder in Pictures or say its name.")
+                                else problem("Folder not found","Say “Take a screenshot and create a folder named …”")
+                                return@launch
+                            }
+                            action=Action.Screenshot("")
                         } else if (collection != null) {
                             if (collection.finish) { book.activate(0); buzz(100); break }
                             if (collection.create) {
@@ -203,7 +218,7 @@ class CaptureActivity : ComponentActivity() {
                         }
                         if (!app.preferences.getBoolean("screenshots", false)) {
                             state = CaptureState(Phase.CONSENT, "Allow voice screenshots?",
-                                "When you ask, Quick Notes can capture the current screen while unlocked and attach it to a note on this phone. Turn this off in Settings.")
+                                "When you ask, Quick Notes can capture the current screen while unlocked and save it to a note or Pictures on this phone. Turn this off in Settings.")
                             allowScreenshot.await()
                             if (locked) { finish(); return@launch }
                             app.preferences.edit { putBoolean("screenshots", true) }
@@ -212,6 +227,14 @@ class CaptureActivity : ComponentActivity() {
                         image = captureBehindPanel()
                         if (locked) { finish(); return@launch }
                         android.util.Log.i("QuickNotesFrame", "Frame encoded")
+                        if (picture != null) {
+                            state = CaptureState(Phase.SAVING, "Saving…")
+                            val savedTo=book.saveScreenshot(photoFolder,picture.name.takeIf { picture.create },image)
+                            buzz(100)
+                            state = CaptureState(Phase.SAVED,"Saved to $savedTo",showQuestion=true)
+                            delay(950)
+                            break
+                        }
                         if (collection == null) destination = book.active()?.id
                         action = Action.Save(Kind.NOTE,action.caption)
                     }

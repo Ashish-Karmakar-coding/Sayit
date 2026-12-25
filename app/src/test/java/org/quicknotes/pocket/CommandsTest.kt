@@ -4,6 +4,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CommandsTest {
+    @Test fun pictureCommands() {
+        for (phrase in listOf("Take a screenshot of this and make a folder named Road Trips.",
+            "Take a screen shot and then create a new folder called Road Trips and save it there.",
+            "Screenshot this and make a folder named Road Trips",
+            "Please, take a screenshot of this screen and save it in a new folder called Road Trips!")) {
+            assertEquals(phrase,PictureRequest("Road Trips",create=true),pictureRequest(phrase))
+        }
+        for (phrase in listOf("Grab a screenshot and store it in my Road Trips folder",
+            "Save this screenshot to the folder named Road Trips","Take a screenshot of this, save it to folder Road Trips.")) {
+            assertEquals(phrase,PictureRequest("Road Trips"),pictureRequest(phrase))
+        }
+        assertEquals(PictureRequest(current=true),pictureRequest("Take another screenshot and put it in the same folder"))
+        assertEquals(null,pictureRequest("Take a screenshot and add it to note Folder Ideas"))
+        assertEquals(null,pictureRequest("Don't take a screenshot and make a folder called Work"))
+        assertEquals(null,pictureRequest("Write a note take a screenshot and make a folder called Work"))
+    }
     @Test fun shortCommandsAndRecognitionErrors() {
         for (phrase in listOf("Add a note.", "And note.", "At a note!", "Taken note", "please, add a note.")) {
             assertEquals(phrase, Action.Ask(Kind.NOTE), Commands.parse(phrase))

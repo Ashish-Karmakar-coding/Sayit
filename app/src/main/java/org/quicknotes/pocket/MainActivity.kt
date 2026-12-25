@@ -90,8 +90,12 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now=System.currentTimeMillis(); kotlinx.coroutines.delay(30000) } }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val pager = rememberPagerState { Kind.entries.size }
-    val filter = Kind.entries[pager.currentPage]
+    val folders by notebook.folders.collectAsState()
+    var album by rememberSaveable { mutableStateOf<Long?>(null) }
+    var createAlbum by rememberSaveable { mutableStateOf(false) }
+    val pager = rememberPagerState { Kind.entries.size + 1 }
+    val filter = Kind.entries.getOrNull(pager.currentPage)
+    val pictures = filter == null
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var editor by rememberSaveable(stateSaver = entrySaver) { mutableStateOf<Entry?>(null) }
@@ -161,15 +165,15 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                     if (searching) {
                         val focus = remember { FocusRequester() }
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
-                            .focusRequester(focus), singleLine = true, placeholder = { Text(if (filter == Kind.NOTE) "Search notes" else "Search to-dos") },
+                            .focusRequester(focus), singleLine = true, placeholder = { Text(if (pictures) "Search folders" else if (filter == Kind.NOTE) "Search notes" else "Search to-dos") },
                             leadingIcon = { Icon(Icons.Outlined.Search, null) },
                             trailingIcon = { IconButton({ closeSearch() }) { Icon(Icons.Outlined.Close, "Close search") } },
                             shape = RoundedCornerShape(20.dp))
                         LaunchedEffect(Unit) { focus.requestFocus() }
-                    } else DashboardHeader({ searching = true }, settings)
+                    } else DashboardHeader({ if (pictures) { album=null; createAlbum=false }; searching = true }, settings)
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
                         val counts = remember(items) { Kind.entries.map { kind -> items.count { it.kind == kind } } }
-                        Segments(listOf("Notes", "To-dos"), filter.ordinal, counts,
+                        Segments(listOf("Notes", "To-dos", "Pictures"), pager.currentPage, counts + folders.size,
                             pagePosition = { pager.currentPage + pager.currentPageOffsetFraction }) { index ->
                             scope.launch {
                                 pager.animateScrollToPage(index, animationSpec = spring(.88f, 300f))
@@ -179,6 +183,11 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("notebook-pages"),
                         flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(.88f, 300f)),
                         pageSpacing = 8.dp, verticalAlignment = Alignment.Top) { page ->
+                        if (page == Kind.entries.size) {
+                            PictureLibrary(notebook, query, album, { album=it; if(it!=null) notebook.selectFolder(it); closeSearch() },
+                                createAlbum, { createAlbum=false }, pictures)
+                            return@HorizontalPager
+                        }
                         val kind = Kind.entries[page]
                         val listState = if (kind == Kind.NOTE) notesState else tasksState
                         val selectedLabel = if (kind == Kind.NOTE) noteLabel else taskLabel
@@ -268,9 +277,9 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             }
                         }
                     }
-                    if (!searching) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                    if (!searching && !(pictures && createAlbum)) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Button({ editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 60.dp),
+                        Button({ if (filter==null) { album=null; createAlbum=true } else editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 60.dp),
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.surface, contentColor = colors.onSurface),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
@@ -283,7 +292,7 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (kind == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text(if (kind == Kind.NOTE) "New note" else "New to-do", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                    Text(if (kind == null) "New folder" else if (kind == Kind.NOTE) "New note" else "New to-do", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                 }
                             }
                         }

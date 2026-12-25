@@ -252,6 +252,62 @@ class HomeTest {
         ui.onNodeWithText("To-dos").assertIsSelected()
     }
 
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun wheelSwipeSnapsAndRejectsPastTime() {
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithText("New to-do").performClick()
+        ui.onNodeWithText("+ Set reminder").performClick()
+        ui.onNodeWithText("Today").performClick()
+        ui.onNodeWithTag("Hours").performScrollToIndex(6000)
+        val wheel=ui.onNodeWithTag("Minutes")
+        wheel.performScrollToIndex(30000)
+        ui.onNodeWithTag("Period").performScrollToIndex(0)
+        ui.onNodeWithText("Set reminder").assertIsNotEnabled()
+        ui.onNodeWithText("In a week").performClick()
+        wheel.performTouchInput {
+            swipe(center.copy(y=height*.85f), center.copy(y=height*.29f), 450)
+        }
+        ui.waitForIdle()
+        val minute=wheel.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+        org.junit.Assert.assertNotEquals("00",minute)
+        val frame=ui.runOnIdle { org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.drawToBitmap() }
+        File("build/reports/screens").mkdirs()
+        File("build/reports/screens/calendar-dark.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG,100,it) }
+        ui.onNodeWithText("Set reminder").performClick()
+        val due=java.time.LocalDate.now().plusDays(7).atTime(0,minute.toInt())
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        ui.onNodeWithText(reminderLabel(due)).assertIsDisplayed()
+    }
+
+    @Test fun calendarAndWheelsSetAnExactTime() {
+        org.junit.Assert.assertEquals(0,reminderHour(12,false))
+        org.junit.Assert.assertEquals(12,reminderHour(12,true))
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithText("New to-do").performClick()
+        ui.onNodeWithTag("entry-text").performTextInput("Call Mom")
+        ui.onNodeWithText("+ Set reminder").performClick()
+        ui.onNodeWithContentDescription("Next month").performClick()
+        ui.onNodeWithContentDescription("Previous month").performClick()
+        ui.onNodeWithText("Tomorrow").performClick()
+        ui.onNodeWithTag("Hours").performScrollToIndex(6009)
+        ui.onNodeWithTag("Minutes").performScrollToIndex(30030)
+        ui.onNodeWithTag("Period").performScrollToIndex(1)
+        ui.waitForIdle()
+        val frame = ui.runOnIdle {
+            org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.drawToBitmap()
+        }
+        File("build/reports/screens").mkdirs()
+        File("build/reports/screens/calendar.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG,100,it) }
+        ui.onNodeWithText("Set reminder").performClick()
+        val due = java.time.LocalDate.now().plusDays(1).atTime(21,30)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        ui.onNodeWithText(reminderLabel(due)).assertIsDisplayed()
+        ui.onNodeWithText(reminderLabel(due)).performClick()
+        ui.onNodeWithText("In a week").performClick()
+        ui.onNodeWithContentDescription("Close reminder picker").performClick()
+        ui.onNodeWithText(reminderLabel(due)).assertIsDisplayed()
+    }
+
     @Test fun reminderFiltersAndManualLabel() {
         val book = (ui.activity.application as QuickNotes).notebook
         val now = System.currentTimeMillis()
@@ -271,6 +327,38 @@ class HomeTest {
         screen("reminder")
         ui.onNodeWithText("Save").performClick()
         ui.waitUntil(5000) { book.entries.value.any { it.manual && it.category=="Health" && it.alarm && it.repeatDays==1 } }
+    }
+
+    @Test fun createFolderAndCopyFromNotes() {
+        val book=(ui.activity.application as QuickNotes).notebook
+        val frame=ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
+        val jpeg=checkNotNull(encodeScreen(frame))
+        kotlinx.coroutines.runBlocking { book.save(Entry(text="Receipt"),jpeg) }
+        ui.onNodeWithText("Pictures").performClick()
+        ui.onNodeWithText("New folder").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("Receipts")
+        ui.onNodeWithText("Create").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("From notes").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("From notes").performClick()
+        ui.onNodeWithText("Receipt").performClick()
+        ui.waitUntil(5000) { book.folders.value.single().pictures.size==1 }
+        ui.onNodeWithContentDescription("All folders").performClick()
+        ui.onNodeWithText("1 picture").assertIsDisplayed()
+        screen("pictures")
+        ui.onNodeWithText("Receipts").performClick()
+        ui.onNodeWithText("Add photos").assertIsDisplayed()
+        org.junit.Assert.assertTrue(book.entries.value.single().hasImage)
+    }
+
+    @Test fun backupPanelOpens() {
+        ui.onNodeWithContentDescription("Settings and shortcuts").performClick()
+        ui.onNodeWithText("Google Drive backup & restore").performClick()
+        ui.onNodeWithText("Back up to Drive or Files").assertIsDisplayed()
+        ui.onNodeWithText("Restore from file").assertIsDisplayed()
+        ui.onNodeWithText("Back up to Drive or Files").performClick()
+        val intent=org.robolectric.Shadows.shadowOf(ui.activity).nextStartedActivity
+        org.junit.Assert.assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT,intent.action)
+        org.junit.Assert.assertTrue(intent.getStringExtra(android.content.Intent.EXTRA_TITLE)!!.endsWith(".qnotes"))
     }
 
     @Test fun categoryTravelsWithItsTab() {

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.*
 fun SettingsPage(app: QuickNotes, back: () -> Unit) {
     val context = LocalContext.current
     var spoken by remember { mutableStateOf(app.preferences.getBoolean("spoken", true)) }
+    var backup by rememberSaveable { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val roles = remember { context.getSystemService(RoleManager::class.java) }
@@ -62,6 +63,9 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
             Row(Modifier.heightIn(min = 65.dp), verticalAlignment = Alignment.CenterVertically) {
                 HeaderAction(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Text("Settings", Modifier.padding(start = 10.dp), fontSize = 27.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold)
+            }
+            FilledTonalButton({backup=true},Modifier.fillMaxWidth().heightIn(min=48.dp).pressSpring(.97f)) {
+                Text("Google Drive backup & restore")
             }
             Text("Reminders", fontSize=21.sp, fontWeight=FontWeight.Medium)
             Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(22.dp)).padding(8.dp)) {
@@ -134,7 +138,7 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
             }
             Text("Privacy & open source", fontSize = 21.sp, letterSpacing = (-.5).sp, fontWeight = FontWeight.Medium)
             Text("Anyone with access to an enabled lock-screen shortcut can add an item. Saved entries stay behind your phone lock. Voice capture stops when you leave it. Audio is never saved.", color = colors.onSurfaceVariant)
-            Text("Whisper Base English transcribes your speech offline. No account or internet access. Uninstalling clears your notes.", color = colors.onSurfaceVariant)
+            Text("Whisper Base English transcribes your speech offline. No account or internet access. Uninstalling clears local data. Back up in Settings first.", color = colors.onSurfaceVariant)
             TextButton({ open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + app.packageName).toUri())) }) {
                 Text("App permissions")
             }
@@ -142,6 +146,7 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
             Spacer(Modifier.height(16.dp))
         }
     }
+    if (backup) DriveBackup { backup=false }
     if (licenses) {
         val text = remember { listOf("NOTICE", "LICENSE").joinToString("\n\n") { file ->
             app.assets.open(file).bufferedReader().use { it.readText() }

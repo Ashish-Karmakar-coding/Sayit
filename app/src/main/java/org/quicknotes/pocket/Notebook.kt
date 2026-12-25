@@ -42,13 +42,21 @@ data class Entry(
 
 data class Part(val id: Long, val caption: String, val image: Boolean) : java.io.Serializable
 
-class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-notes.db", null, 3) {
+class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-notes.db", null, 4) {
     private val mutex = Mutex()
     private val list = MutableStateFlow<List<Entry>>(emptyList())
     val entries = list.asStateFlow()
 
+    val folders = MutableStateFlow<List<Album>>(emptyList())
     val categories = MutableStateFlow<List<String>>(emptyList())
     private val prefs = context.getSharedPreferences("collection", Context.MODE_PRIVATE)
+    fun selectFolder(id:Long, now:Long=System.currentTimeMillis()) {
+        prefs.edit { putLong("folder",id); putLong("folderTime",now) }
+    }
+    fun recentFolder(now:Long=System.currentTimeMillis()):Album? {
+        if(now-prefs.getLong("folderTime",0) !in 0L until 1800000L) return null
+        return folders.value.find { it.id==prefs.getLong("folder",0) }
+    }
     fun activate(id: Long, now: Long = System.currentTimeMillis()) {
         prefs.edit { putLong("active", id); putLong("time", now) }
     }
@@ -62,7 +70,7 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
             id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
             body TEXT NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL, image BLOB
         )""")
-        onUpgrade(db, 2, 3)
+        onUpgrade(db, 2, 4)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -78,6 +86,12 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
             db.execSQL("INSERT INTO parts(owner,caption,image,pos) SELECT id,'',image,0 FROM entries WHERE image IS NOT NULL")
             db.execSQL("UPDATE entries SET image=NULL WHERE image IS NOT NULL")
         }
+        if (old < 4) {
+            db.execSQL("CREATE TABLE albums (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE COLLATE NOCASE NOT NULL)")
+            db.execSQL("CREATE TABLE pictures (id INTEGER PRIMARY KEY AUTOINCREMENT,album INTEGER NOT NULL,created INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX pictures_album ON pictures(album)")
+            db.execSQL("CREATE TABLE chunks (picture INTEGER NOT NULL,pos INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(picture,pos))")
+        }
     }
 
     suspend fun attachment(id: Long, part: Long? = null): ByteArray? = withContext(Dispatchers.IO) {
@@ -88,6 +102,15 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
 
     private fun refresh() {
         val db = readableDatabase
+        val photos = mutableMapOf<Long,MutableList<Long>>()
+        db.rawQuery("SELECT album,id FROM pictures ORDER BY id DESC",null).use { c ->
+            while (c.moveToNext()) photos.getOrPut(c.getLong(0)) { mutableListOf() }.add(c.getLong(1))
+        }
+        folders.value = db.rawQuery("SELECT id,name FROM albums ORDER BY name",null).use { c ->
+            buildList {
+                while (c.moveToNext()) add(Album(c.getLong(0),c.getString(1),photos[c.getLong(0)].orEmpty()))
+            }
+        }
         val labels = linkedMapOf<String,String>()
         db.rawQuery("SELECT name, model FROM labels ORDER BY name", null).use { c ->
             while (c.moveToNext()) labels[c.getString(1) ?: "#"+c.getString(0)] = c.getString(0)
@@ -120,6 +143,61 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
             result
         }
     }
+    suspend fun createAlbum(name: String): Long = change {
+        require(name.isNotBlank() && name.length <= 64)
+        writableDatabase.insertOrThrow("albums",null,ContentValues().apply { put("name",name.trim()) })
+    }
+
+    suspend fun removeAlbum(id: Long) = change {
+        check(writableDatabase.delete("albums","id=? AND NOT EXISTS(SELECT 1 FROM pictures WHERE album=albums.id)",
+            arrayOf(id.toString()))==1)
+    }
+
+    suspend fun addPhoto(album: Long, data: ByteArray) = change {
+        savePicture(album,data)
+    }
+
+    // Called only after successful capture. Never recreate a deleted target by ID.
+    internal suspend fun saveScreenshot(target:Album?, createName:String?, data:ByteArray):String {
+        val result=change {
+            val folder=target ?: run {
+                val name=requireNotNull(createName)
+                require(name.isNotBlank() && name.length<=64)
+                folders.value.find { it.name.equals(name,true) } ?: Album(
+                    writableDatabase.insertOrThrow("albums",null,ContentValues().apply { put("name",name) }),
+                    name,emptyList())
+            }
+            savePicture(folder.id,data)
+            folder
+        }
+        selectFolder(result.id)
+        return result.name
+    }
+
+    private fun savePicture(album:Long,data:ByteArray):Long {
+        require(data.size in 1..PHOTO_LIMIT)
+        val db = writableDatabase
+        require(android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM albums WHERE id=?",arrayOf(album.toString()))==1L)
+        return db.insertPicture(album,System.currentTimeMillis(),data)
+    }
+
+    suspend fun removePhoto(id: Long) = change {
+        writableDatabase.delete("chunks","picture=?",arrayOf(id.toString()))
+        writableDatabase.delete("pictures","id=?",arrayOf(id.toString()))
+    }
+
+    suspend fun picture(id: Long) = withContext(Dispatchers.IO) { readableDatabase.photoBytes(id) }
+
+    suspend fun exportBackup(output: java.io.OutputStream) = withContext(Dispatchers.IO) {
+        mutex.withLock { Backup.write(readableDatabase,output) }
+    }
+
+    suspend fun importBackup(input: java.io.InputStream) = change {
+        Backup.read(writableDatabase,input)
+    }.also { ids ->
+        entries.value.filter { it.id in ids && it.due>0 && !it.done }.forEach { Alerts.sync(context,it) }
+    }
+
     suspend fun load() = change {}
     suspend fun label(old: String?, name: String) = change {
         require(old != Categories.OTHER && !name.equals(Categories.OTHER,true))
