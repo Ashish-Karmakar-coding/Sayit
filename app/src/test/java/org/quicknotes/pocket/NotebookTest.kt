@@ -138,7 +138,7 @@ class NotebookTest {
         val album=book.createAlbum("Invoices")
         book.addPhoto(album,original)
         book.label(null,"Design")
-        val note=book.save(Entry(text="Layout",manual=true,category="Design"),byteArrayOf(1,2,3))
+        val note=book.save(Entry(text=" Layout ",formatting="ABBCDEFA",manual=true,category="Design"),byteArrayOf(1,2,3))
         book.append(note,"second",byteArrayOf(4,5))
         val due=System.currentTimeMillis()+3600000
         book.save(Entry(kind=Kind.TASK,text="Review",due=due,repeatDays=7,alarm=true))
@@ -159,6 +159,7 @@ class NotebookTest {
         assertEquals(0,book.importBackup(bytes.inputStream()).size)
         val restored=book.entries.value.single { it.text=="Layout" }
         assertEquals("Design",restored.category)
+        assertEquals("BBCDEF",restored.formatting)
         assertEquals("second",restored.parts.last().caption)
         assertArrayEquals(byteArrayOf(4,5),book.attachment(restored.id,restored.parts.last().id))
         assertArrayEquals(original,book.picture(book.folders.value.single().pictures.single()))
@@ -171,6 +172,27 @@ class NotebookTest {
         book.importBackup(bytes.inputStream())
         repeat(2) { book.importBackup(newer.inputStream()) }
         assertEquals(3,book.entries.value.single { it.text=="Layout" }.parts.size)
+        book.close()
+    }
+
+    @Test fun readsLegacyPlainTextBackup() = runBlocking {
+        val output=java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(java.util.zip.GZIPOutputStream(output)).use { out ->
+            out.writeUTF("QuickNotes/1")
+            out.writeBoolean(false)
+            out.writeBoolean(true)
+            for(text in listOf("NOTE","Existing note","")) {
+                out.writeInt(text.length)
+                out.writeBytes(text)
+            }
+            repeat(8) { out.writeLong(0) }
+            repeat(3) { out.writeBoolean(false) }
+            out.writeUTF("QuickNotes/1")
+        }
+        val book=Notebook(RuntimeEnvironment.getApplication())
+        book.importBackup(output.toByteArray().inputStream())
+        assertEquals("Existing note",book.entries.value.single().text)
+        assertEquals("",book.entries.value.single().formatting)
         book.close()
     }
 

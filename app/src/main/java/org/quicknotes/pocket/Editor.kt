@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 
 val entrySaver = listSaver<Entry?, Any>(
@@ -28,8 +29,11 @@ val entrySaver = listSaver<Entry?, Any>(
 
 @Composable
 fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry) -> Unit, delete: (Entry) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(original.text) }
-    var kind by rememberSaveable { mutableStateOf(original.kind) }
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(original.text)) }
+    var styles by rememberSaveable { mutableStateOf(NoteStyles(original.formatting)) }
+    var focusedCaption by remember { mutableStateOf<Long?>(null) }
+    val text = field.text
+    val kind = original.kind
     val bookContext = LocalContext.current
     val book = (LocalContext.current.applicationContext as QuickNotes).notebook
     val labels by book.categories.collectAsState()
@@ -39,38 +43,43 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
     val colors = MaterialTheme.colorScheme
     fun back() {
         if (saving) return
-        if (draft != original || text != original.text || (original.id != 0L && kind != original.kind)) discard = true
+        if (draft != original || text != original.text || styles.marks != original.formatting) discard = true
         else onBack()
     }
     BackHandler { back() }
     Surface(Modifier.fillMaxSize(), color = colors.background) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).enterPage().padding(horizontal = 19.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Paint one stationary sheet behind the list, toolbar and navigation inset.
+        // Only the controls move when the keyboard appears.
+        val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        Column(Modifier.fillMaxSize().sketchbook(fadeStart = top + 60.dp)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .navigationBarsPadding().imePadding().enterPage()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 19.dp).heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
                 HeaderAction(::back) { Icon(Icons.Outlined.Close, "Close editor") }
                 Spacer(Modifier.weight(1f))
                 if (original.id != 0L) {
                     IconButton({ delete(original) }, enabled = !saving) { Icon(Icons.Outlined.Delete, "Delete") }
                 }
                 Spacer(Modifier.width(8.dp))
-                Button({ onSave(draft.copy(text = text, kind = kind)) }, Modifier.pressSpring(), enabled = !saving && text.isNotBlank()) {
+                Button({ onSave(draft.copy(text = text, formatting = if(kind==Kind.NOTE) styles.marks else "")) },
+                    Modifier.pressSpring(), enabled = !saving && text.isNotBlank()) {
                     Text(if (saving) "Saving…" else "Save")
                 }
             }
-            Segments(Kind.entries.map { it.label }, kind.ordinal) { kind = Kind.entries[it] }
-            LazyColumn(Modifier.weight(1f).navigationBarsPadding().imePadding()) {
+            LazyColumn(Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 19.dp)) {
                 item {
                     Pills(listOf("Auto") + labels, if (draft.manual) draft.category else "Auto") {
                         draft = draft.copy(category=it,manual=it!="Auto")
                     }
-                    // Animate the tools only. The text field stays mounted with
-                    // its cursor and selection intact through both transitions.
+                    // Keep the field mounted when reminder controls change size.
                     Column(Modifier.fillMaxWidth().animateContentSize(
                         spring(dampingRatio = .78f, stiffness = 310f)
                     )) {
                         if (kind==Kind.TASK) ReminderOptions(draft.due,draft.repeatDays,draft.alarm) { due,repeat,alarm ->
                             draft = draft.copy(due=due,repeatDays=repeat,alarm=alarm,fired=false,snooze=0)
                         }
-                        if (original.id!=0L && original.kind==Kind.NOTE && kind==Kind.NOTE) {
+                        if (original.id!=0L && kind==Kind.NOTE) {
                             TextButton({
                                 book.activate(original.id)
                                 android.widget.Toast.makeText(bookContext,"Collecting here for 30 minutes",android.widget.Toast.LENGTH_SHORT).show()
@@ -79,13 +88,21 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
                     }
                 }
                 item {
-                    BasicTextField(text, { text = it }, Modifier.testTag("entry-text").fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus),
+                    val marks = if(kind==Kind.NOTE) styles.marks else ""
+                    BasicTextField(field, { next ->
+                        styles = styles.edit(field,next)
+                        field = next
+                    }, Modifier.testTag("entry-text").fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus),
+                        visualTransformation = remember(marks) {
+                            VisualTransformation { TransformedText(formattedNote(it.text,marks),OffsetMapping.Identity) }
+                        },
                         enabled = !saving, cursorBrush = SolidColor(colors.primary),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground, fontSize = 19.sp, lineHeight = 31.sp, letterSpacing = (-.2).sp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground,
+                            fontFamily = Handwriting, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp),
                         decorationBox = { input ->
                             Box(Modifier.fillMaxWidth()) {
                                 if (text.isEmpty()) Text(if (kind == Kind.NOTE) "Write a note…" else "What needs doing?",
-                                    fontSize = 19.sp, color = colors.onSurfaceVariant)
+                                    fontFamily = Handwriting, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp, color = colors.onSurfaceVariant)
                                 input()
                             }
                         })
@@ -115,9 +132,18 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
                         }
                         OutlinedTextField(p.caption,{ v ->
                             draft=draft.copy(parts=draft.parts.map { if (it.id==p.id) it.copy(caption=v) else it })
-                        }, Modifier.fillMaxWidth(),label={Text(if (p.image) "Caption" else "Text")})
+                        }, Modifier.fillMaxWidth().onFocusChanged {
+                            if (it.isFocused) focusedCaption = p.id
+                            else if (focusedCaption == p.id) focusedCaption = null
+                        },
+                            label={Text(if (p.image) "Caption" else "Text")},
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Handwriting,
+                                fontSize = 21.sp, lineHeight = 28.sp, letterSpacing = 0.sp))
                     }
                 }
+            }
+            if (kind==Kind.NOTE && focusedCaption==null) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                NoteToolbar(field,styles) { mark -> styles=styles.toggle(field,mark) }
             }
         }
     }

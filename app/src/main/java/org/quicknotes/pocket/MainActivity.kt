@@ -22,6 +22,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -77,14 +83,14 @@ class MainActivity : ComponentActivity() {
                 val app = application as QuickNotes
                 var settings by rememberSaveable { mutableStateOf(false) }
                 if (settings) SettingsPage(app) { settings = false }
-                else Home(app.notebook, voice = { startActivity(captureIntent()) }, settings = { settings = true })
+                else Home(app.notebook, settings = { settings = true })
             }
         }
     }
 }
 
 @Composable
-private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
+private fun Home(notebook: Notebook, settings: () -> Unit) {
     val items by notebook.entries.collectAsState()
     val labels by notebook.categories.collectAsState()
     var noteLabel by rememberSaveable { mutableStateOf("All") }
@@ -164,7 +170,12 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     } else {
         BackHandler(enabled = searching) { closeSearch() }
         Surface(Modifier.fillMaxSize(), color = colors.background) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding().enterPage(), contentAlignment = Alignment.TopCenter) {
+            val showAdd = !searching && !(pictures && createAlbum)
+            // Let the paper reach the screen edge. Only the last row and button need clearance.
+            val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+            val listBottom = bottomInset + if (showAdd) 96.dp else 16.dp
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).enterPage(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
                     AnimatedContent(searching, transitionSpec = {
                         val direction = if (targetState) 1 else -1
@@ -202,9 +213,9 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             scaleY = scaleX
                         }
                         if (page == Kind.entries.size) {
-                            Box(pageLayer) {
+                            Box(pageLayer.sketchbook()) {
                                 PictureLibrary(notebook, query, album, { album=it; if(it!=null) notebook.selectFolder(it); closeSearch() },
-                                    createAlbum, { createAlbum=false }, pictures)
+                                    createAlbum, { createAlbum=false }, pictures, listBottom)
                             }
                             return@HorizontalPager
                         }
@@ -225,7 +236,8 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             if (selectedLabel in listOf("Upcoming","Overdue")) matches.sortedBy { it.snooze.takeIf { t -> t>0 } ?: it.due }
                             else matches
                         }
-                        Column(pageLayer) {
+                        // The paper stays stationary behind the moving list.
+                        Column(pageLayer.sketchbook(fadeStart = 0.dp)) {
                             Row(Modifier.padding(start = 18.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
                                     val times = if (kind == Kind.TASK) listOf("Upcoming", "Overdue") else emptyList()
@@ -234,9 +246,10 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                                         scope.launch { listState.scrollToItem(0) }
                                     }
                                 }
-                                HeaderAction({ manage = true }) { Icon(Icons.Outlined.Add, "Manage categories") }
+                                HeaderAction({ manage = true }) { Icon(Icons.Outlined.Edit, "Manage categories") }
                             }
-                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("entries-${kind.name}").fadeBelowCategories(listState),
+                                state = listState, contentPadding = PaddingValues(bottom = listBottom)) {
                                 if (selected.isEmpty()) {
                                     item {
                                         Column(Modifier.fillMaxWidth().padding(top = 88.dp, bottom = 30.dp),
@@ -248,7 +261,7 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                                                 kind == Kind.NOTE -> "No notes yet"
                                                 else -> "No to-dos yet"
                                             }
-                                            Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
+                                            Text(title, fontFamily = Handwriting, fontSize = 28.sp, lineHeight = 34.sp)
                                             Spacer(Modifier.height(8.dp))
                                             Text(when {
                                                 query.isNotBlank() || selectedLabel!="All" -> "Try another word or filter."
@@ -275,8 +288,10 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                                     item {
                                         Row(Modifier.fillMaxWidth().padding(start = 21.dp, end = 21.dp, top = 17.dp, bottom = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically) {
-                                            Text(day, Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
-                                                fontSize = 21.sp, letterSpacing = (-.6).sp)
+                                            Box(Modifier.weight(1f)) {
+                                                Text(day, Modifier.pencilUnderline().padding(bottom = 3.dp),
+                                                    fontFamily = Handwriting, fontSize = 27.sp, lineHeight = 32.sp)
+                                            }
                                             if (day == "Today" || day == "Yesterday") {
                                                 val date = if (day == "Today") today else today.minusDays(1)
                                                 Text(date.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
@@ -293,26 +308,12 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             }
                         }
                     }
-                    if (!searching && !(pictures && createAlbum)) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Button({ if (filter==null) { album=null; createAlbum=true } else editor = Entry(kind = filter) }, Modifier.weight(1f).pressSpring(.95f).heightIn(min = 60.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.surface, contentColor = colors.onSurface),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
-                            contentPadding = PaddingValues(8.dp)) {
-                            AnimatedContent(filter, transitionSpec = {
-                                val direction = if ((targetState?.ordinal ?: 2) > (initialState?.ordinal ?: 2)) 1 else -1
-                                (slideInVertically(spring(.76f,420f)) { direction * it / 2 } + fadeIn(tween(170))) togetherWith
-                                    (slideOutVertically(tween(150)) { -direction * it / 2 } + fadeOut(tween(125)))
-                            }, label = "Create action") { kind ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (kind == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(if (kind == null) "New folder" else if (kind == Kind.NOTE) "New note" else "New to-do", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                }
-                            }
-                        }
-                        DashboardMic(voice)
+                }
+                if (showAdd) Box(Modifier.align(Alignment.BottomCenter).widthIn(max=680.dp).fillMaxWidth()
+                    .padding(end=20.dp, bottom=bottomInset+18.dp), contentAlignment=Alignment.CenterEnd) {
+                    DashboardAdd(filter) {
+                        if (filter == null) { album=null; createAlbum=true }
+                        else editor = Entry(kind=filter)
                     }
                 }
             }
@@ -331,6 +332,26 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
     }
 }
 
+// Mask just the scrolling layer so the paper shows through the upper edge.
+private fun Modifier.fadeBelowCategories(state: LazyListState) = graphicsLayer {
+    compositingStrategy = if (state.canScrollBackward) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+}.drawWithCache {
+    val height = minOf(36.dp.toPx(), size.height * .25f)
+    val mask = Brush.verticalGradient(
+        0f to Color.Black, .03f to Color.Black, .35f to Color.Black.copy(alpha = .72f),
+        .75f to Color.Black.copy(alpha = .13f), 1f to Color.Transparent,
+        endY = height.coerceAtLeast(1f)
+    )
+    onDrawWithContent {
+        drawContent()
+        if (state.canScrollBackward && height > 0f) {
+            val strength = if (state.firstVisibleItemIndex > 0) 1f
+                else motionStep(state.firstVisibleItemScrollOffset.toFloat(), 0f, height)
+            drawRect(mask, size = Size(size.width, height), alpha = strength, blendMode = BlendMode.DstOut)
+        }
+    }
+}
+
 @Composable
 private fun EntryCard(entry: Entry, now: Long, modifier: Modifier, edit: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -338,11 +359,14 @@ private fun EntryCard(entry: Entry, now: Long, modifier: Modifier, edit: () -> U
     val ink by animateColorAsState(if (entry.done) colors.onSurfaceVariant else colors.onSurface,
         tween(190), label = "Task text")
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 9.dp).pressSpring(.975f).clip(RoundedCornerShape(20.dp))
-        .background(colors.surface).clickable(onClickLabel = "Edit", onClick = edit)
+        .background(colors.surface.copy(alpha = .91f))
+        .border(.8.dp, colors.onSurface.copy(alpha = .13f), RoundedCornerShape(20.dp))
+        .clickable(onClickLabel = "Edit", onClick = edit)
         .padding(start = if (task) 7.dp else 19.dp, end = 18.dp, top = 12.dp, bottom = 13.dp)) {
         if (task) TaskCheck(entry.done, toggle)
         Column(Modifier.weight(1f).padding(top = 6.dp, start = if (task) 3.dp else 0.dp, bottom = 4.dp)) {
-            Text(entry.text, fontSize = 17.sp, letterSpacing = (-.25).sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis,
+            Text(remember(entry.text,entry.formatting) { formattedNote(entry.text,entry.formatting) },
+                fontFamily = Handwriting, fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 color = ink,
                 textDecoration = if (entry.done) TextDecoration.LineThrough else TextDecoration.None)
             Spacer(Modifier.height(10.dp))

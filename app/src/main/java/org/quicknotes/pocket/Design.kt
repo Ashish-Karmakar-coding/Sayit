@@ -100,11 +100,16 @@ internal fun HeaderAction(action: () -> Unit, icon: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun DashboardMic(start: () -> Unit) {
+internal fun DashboardAdd(kind: Kind?, create: () -> Unit) {
+    val label = when (kind) {
+        Kind.NOTE -> "New note"
+        Kind.TASK -> "New to-do"
+        null -> "New folder"
+    }
     Box(Modifier.size(60.dp).pressSpring(.91f).shadow(4.dp, CircleShape)
-        .background(MaterialTheme.colorScheme.primary, CircleShape)
-        .clickable(role = Role.Button, onClick = start), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_mic), "Start voice capture", Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        .clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+        .clickable(role = Role.Button, onClick = create), contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.Add, label, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
     }
 }
 

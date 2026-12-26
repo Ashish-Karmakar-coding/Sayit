@@ -9,24 +9,36 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/entries.png" width="30%" alt="Notes organized by day">
+  <img src="docs/images/entries.png" width="30%" alt="A formatted note on dotted paper">
   <img src="docs/images/tasks.png" width="30%" alt="To-dos with category and reminder filters">
-  <img src="docs/images/calendar-dark.png" width="35%" alt="Dark reminder calendar with scrolling time wheels">
+  <img src="docs/images/folders-dark.png" width="30%" alt="Picture folders in dark mode">
 </p>
 
 ## About
 
 Sayit is an open-source Android app that appears on your phone as **Quick Notes**. Press both volume buttons to capture an idea without leaving the app you’re using. Whisper transcribes English speech on your device. No account is required.
 
-**Version 2.6** adds a waveform that responds to your voice, smoother transitions between Notes, To-dos and Pictures, and a voice panel that expands from a circle and folds back when dismissed.
+**[Quick Notes 2.9.5](https://github.com/Ashish-Karmakar-coding/Sayit/releases/tag/v2.9.5)** brings a sketchbook layout to Notes, To-dos and Pictures. Handwritten text sits on dotted paper in light and dark modes. As you scroll, cards fade beneath the category filters.
 
 ## Quick start
 
-1. Install the latest published APK from [Releases](https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest) or [build from source](#build-and-install) for the newest changes. Open **Quick Notes** on your phone.
-2. Tap the microphone, allow microphone access, and wait for the vibration.
-3. Say **“Take a note, the meeting starts at eight.”** Pause or tap the checkmark to save.
+1. Install the [latest APK](https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest) or [build from source](#build-and-install). Open **Quick Notes**.
+2. Choose **Notes**, **To-dos** or **Pictures** and tap **+** to create a note, task or folder.
+3. For voice capture, open **Settings → Start setup**, allow microphone access and wait for the vibration. Say **“Take a note, the meeting starts at eight.”** Pause or tap the checkmark to save.
 
 You can also say **“Take a note”** first and dictate after the next vibration. To discard a recording, tap × or say **“Cancel”** on its own.
+
+## Writing and reminders
+
+<p align="center">
+  <img src="docs/images/formatted-editor.png" width="28%" alt="Note editor with heading, bold, italic and underline controls">
+  <img src="docs/images/task-editor-dark.png" width="28%" alt="To-do editor with a reminder button">
+  <img src="docs/images/calendar-dark.png" width="33%" alt="Reminder calendar with scrolling time wheels">
+</p>
+
+**Notes** · Select text and tap **H** for a heading, **B** for bold, **I** for italic or **U** for underline. With no selection, **H** formats the current line. You can also choose a style before typing. Formatting appears on saved note cards.
+
+**To-dos** · Tap **Set reminder**, swipe between months and roll the hour, minute and AM/PM wheels. Confirm the time, then save the task. Use **Upcoming** and **Overdue** to find scheduled tasks.
 
 ## Voice commands
 
@@ -41,7 +53,7 @@ You can also say **“Take a note”** first and dictate after the next vibratio
 
 Collections stay active for 30 minutes after the last addition. You can edit captions and reorder screenshots in the note. Sayit suggests categories from text and captions. Select a different category in the editor or choose **Auto** to restore suggestions.
 
-To schedule a to-do manually, tap **Set reminder**. Swipe between months, choose a date, and roll the hour, minute, and AM/PM wheels. Confirm the time, then save the task.
+The floating voice panel expands from a circle, follows your voice level and folds away without dimming the screen.
 
 ### Optional controls
 
@@ -51,7 +63,7 @@ To schedule a to-do manually, tap **Set reminder**. Swipe between months, choose
 
 ## Pictures
 
-Open **Pictures → New folder**. Choose **Add photos** to import selected images up to 32 MB each, or **From notes** to copy a screenshot. Removing a picture from a folder leaves the original untouched.
+Open **Pictures**, tap **+** and name a folder. Choose **Add photos** to import selected images up to 32 MB each, or **From notes** to copy a screenshot. Removing a picture from a folder leaves the original untouched.
 
 Say **folder** to save directly to Pictures, even when a note is active.
 
@@ -65,7 +77,7 @@ Say **folder** to save directly to Pictures, even when a note is active.
 
 Open **Settings → Google Drive backup & restore → Back up to Drive or Files**. Select your account and a private folder in Drive, or save locally. Android handles account selection. Check Drive for the completed upload.
 
-Choose **Restore from file** to merge a trusted `.qnotes` backup into your library. It includes notes, to-dos, reminders, categories, screenshots and picture folders. Check notification permissions on a new phone.
+Choose **Restore from file** to merge a trusted `.qnotes` backup into your library. Backups include formatted notes, to-dos, reminders, categories, screenshots and picture folders. Version 2.9.5 also reads older plain-text backups. Check notification permissions on a new phone.
 
 ## Privacy
 
@@ -76,7 +88,7 @@ The app has no internet permission. Speech recognition runs on your phone, audio
 
 ## Architecture
 
-The microphone, volume buttons, Quick Settings tile, and assistant shortcut all open the same [capture panel](app/src/main/java/org/quicknotes/pocket/CaptureActivity.kt).
+The volume buttons, Quick Settings tile, assistant shortcut and **Test voice** in Settings open the same [capture panel](app/src/main/java/org/quicknotes/pocket/CaptureActivity.kt).
 
 | Stage | Implementation |
 | --- | --- |

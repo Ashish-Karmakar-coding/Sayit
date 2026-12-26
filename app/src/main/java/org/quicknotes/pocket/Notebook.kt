@@ -37,12 +37,13 @@ data class Entry(
     val alarm: Boolean = false,
     val fired: Boolean = false,
     val snooze: Long = 0,
-    val parts: List<Part> = emptyList()
+    val parts: List<Part> = emptyList(),
+    val formatting: String = ""
 ) : java.io.Serializable
 
 data class Part(val id: Long, val caption: String, val image: Boolean) : java.io.Serializable
 
-class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-notes.db", null, 4) {
+class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-notes.db", null, 5) {
     private val mutex = Mutex()
     private val list = MutableStateFlow<List<Entry>>(emptyList())
     val entries = list.asStateFlow()
@@ -70,7 +71,7 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
             id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
             body TEXT NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL, image BLOB
         )""")
-        onUpgrade(db, 2, 4)
+        onUpgrade(db, 2, 5)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -92,6 +93,7 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
             db.execSQL("CREATE INDEX pictures_album ON pictures(album)")
             db.execSQL("CREATE TABLE chunks (picture INTEGER NOT NULL,pos INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(picture,pos))")
         }
+        if (old < 5) db.execSQL("ALTER TABLE entries ADD COLUMN formatting TEXT NOT NULL DEFAULT ''")
     }
 
     suspend fun attachment(id: Long, part: Long? = null): ByteArray? = withContext(Dispatchers.IO) {
@@ -121,7 +123,7 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
             while (c.moveToNext()) parts.getOrPut(c.getLong(0)) { mutableListOf() }
                 .add(Part(c.getLong(1), c.getString(2), c.getInt(3) != 0))
         }
-        list.value = db.rawQuery("SELECT id,kind,body,done,created,category,manual,due,period,alarm,fired,snooze FROM entries ORDER BY done,created DESC,id DESC",null).use { c ->
+        list.value = db.rawQuery("SELECT id,kind,body,done,created,category,manual,due,period,alarm,fired,snooze,formatting FROM entries ORDER BY done,created DESC,id DESC",null).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val children = parts[c.getLong(0)].orEmpty()
@@ -130,7 +132,7 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
                     }
                     add(Entry(c.getLong(0), Kind.valueOf(c.getString(1)), c.getString(2), c.getInt(3)==1,
                         c.getLong(4), children.any { it.image }, category, c.getInt(6)==1, c.getLong(7),
-                        c.getInt(8), c.getInt(9)==1, c.getInt(10)==1, c.getLong(11), children))
+                        c.getInt(8), c.getInt(9)==1, c.getInt(10)==1, c.getLong(11), children, c.getString(12)))
                 }
             }
         }
@@ -215,6 +217,10 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
         val values = ContentValues().apply {
             put("kind", entry.kind.name)
             put("body", entry.text.trim())
+            val marks = entry.formatting
+            require(validFormatting(entry.text,marks))
+            put("formatting", if (task || marks.isEmpty()) "" else marks.substring(
+                entry.text.indexOfFirst { !it.isWhitespace() },entry.text.indexOfLast { !it.isWhitespace() }+1).trimPlain())
             put("done", task && entry.done)
             put("created", entry.created)
             put("manual",entry.manual)

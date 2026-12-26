@@ -14,8 +14,8 @@ android {
         applicationId = 'org.quicknotes.pocket'
         minSdk = 31
         targetSdk = 36
-        versionCode = 23
-        versionName = '2.6'
+        versionCode = 31
+        versionName = '2.9.5'
         ndk {
             if (project.hasProperty('arm64Only')) abiFilters 'arm64-v8a'
             else abiFilters 'arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'

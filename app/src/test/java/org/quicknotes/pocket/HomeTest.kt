@@ -33,22 +33,76 @@ class HomeTest {
         }
     }
 
-    @Test fun dashboardMicStartsCaptureInBothSections() {
-        val shadow = org.robolectric.Shadows.shadowOf(ui.activity)
-        ui.onNodeWithText("Tap to speak").assertDoesNotExist()
-        ui.onNodeWithText("Voice capture").assertDoesNotExist()
-        ui.onNodeWithText("All").assertIsDisplayed()
-        for (section in listOf("Notes", "To-dos")) {
-            ui.onNodeWithText(section).performClick()
-            val mic = ui.onNodeWithContentDescription("Start voice capture")
-            mic.assertIsDisplayed()
-            val button = mic.fetchSemanticsNode().boundsInRoot
+    @Test fun cardsFadeBelowCategories() = checkScrollingCards("light")
+
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun darkCardsFadeBelowCategories() = checkScrollingCards("dark")
+
+    private fun checkScrollingCards(theme: String) {
+        val book = (ui.activity.application as QuickNotes).notebook
+        kotlinx.coroutines.runBlocking {
+            for (kind in Kind.entries) repeat(12) {
+                book.save(Entry(kind=kind,text="Sketch idea ${it+1}"))
+            }
+        }
+        for ((tab, kind) in listOf("Notes" to Kind.NOTE, "To-dos" to Kind.TASK)) {
+            ui.onNodeWithText(tab).performClick()
+            val list = ui.onNodeWithTag("entries-${kind.name}")
+            val y = list.fetchSemanticsNode().boundsInRoot.top.toInt()
+            fun frame() = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
+            val original = frame()
+            list.performScrollToIndex(1)
+            ui.waitForIdle()
+            val faded = frame()
+            screen("scroll-$theme-${kind.name}")
+            // At the leading edge the paper shows through the card border.
+            val x = faded.width / 2
+            org.junit.Assert.assertEquals(original.getPixel(x,y),faded.getPixel(x,y))
+            org.junit.Assert.assertNotEquals(original.getPixel(x,y+90),faded.getPixel(x,y+90))
+            list.performScrollToIndex(0)
+            ui.waitForIdle()
+            val reset = frame()
+            for (row in y until y+100) {
+                org.junit.Assert.assertEquals(original.getPixel(55,row),reset.getPixel(55,row))
+            }
+        }
+    }
+
+    @Test fun dashboardPaperFade() = checkDashboardFade("light")
+
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun darkDashboardPaperFade() = checkDashboardFade("dark")
+
+    private fun checkDashboardFade(theme: String) {
+        for (tab in listOf("Notes","To-dos")) {
+            ui.onNodeWithText(tab).performClick()
+            ui.waitForIdle()
+            screen("paper-$theme-$tab")
+            val top = ui.onNodeWithTag("notebook-pages").fetchSemanticsNode().boundsInRoot.top.toInt()
+            val frame = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
+            val base = android.graphics.Color.red(frame.getPixel(0,1))
+            // Compare the same dot one tile apart in the clear left margin at xhdpi.
+            fun contrast(y:Int) = (17..22).maxOf { x ->
+                (y-3..y+3).maxOf { dy ->
+                    kotlin.math.abs(android.graphics.Color.red(frame.getPixel(x,top+dy))-base)
+                }
+            }
+            org.junit.Assert.assertTrue("$theme $tab", contrast(20) < contrast(260))
+        }
+    }
+
+    @Test fun dashboardHasOneFloatingCreateButtonOverPaperInEveryTab() {
+        for ((tab, action) in listOf("Notes" to "New note","To-dos" to "New to-do","Pictures" to "New folder")) {
+            ui.onNodeWithText(tab).performClick()
+            ui.onNodeWithContentDescription("Start voice capture").assertDoesNotExist()
+            ui.onNodeWithText(action).assertDoesNotExist()
+            val button = ui.onNodeWithContentDescription(action).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
             org.junit.Assert.assertTrue(button.center.x > root.width * .75f && button.center.y > root.height * .8f)
-            mic.performClick()
-            ui.runOnIdle {
-                org.junit.Assert.assertEquals(CaptureActivity::class.java.name, shadow.nextStartedActivity.component?.className)
-            }
+            org.junit.Assert.assertEquals(button.width,button.height,1f)
+            val frame = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
+            val paper = (20..220).map { frame.getPixel(it,frame.height-6) }
+            org.junit.Assert.assertTrue("Missing paper at bottom of $tab",paper.distinct().size > 3)
         }
     }
 
@@ -66,8 +120,18 @@ class HomeTest {
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun assertEditorPaper() {
+        val frame = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
+        // The left margin is clear of the editor tools. At xhdpi the tile repeats every 240px.
+        fun row(y: Int) = (1..34).map { frame.getPixel(it,y) }
+        org.junit.Assert.assertEquals(1, row(90).distinct().size)
+        val bottom = frame.height-2
+        org.junit.Assert.assertTrue(row(bottom).distinct().size > 3)
+        org.junit.Assert.assertEquals(row(bottom-240),row(bottom))
+    }
+
     private fun enter(button: String, text: String) {
-        ui.onNodeWithText(button).performClick()
+        ui.onNodeWithContentDescription(button).performClick()
         ui.onNode(hasSetTextAction()).performTextInput(text)
         if (button == "New note") screen("editor")
         ui.onNodeWithText("Save").performClick()
@@ -76,7 +140,7 @@ class HomeTest {
     }
 
     @Test fun screenshotOpensInEditor() {
-        ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New note").assertIsDisplayed()
         val home = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
         val book = (ui.activity.application as QuickNotes).notebook
         kotlinx.coroutines.runBlocking {
@@ -92,7 +156,7 @@ class HomeTest {
     }
 
     @Test fun islandGrowsFromCircleAndRebounds() {
-        ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New note").assertIsDisplayed()
         ui.mainClock.autoAdvance = false
         val closing = androidx.compose.runtime.mutableStateOf(false)
         var expansions = 0
@@ -178,7 +242,7 @@ class HomeTest {
     }
 
     @Test fun captureLeavesHomeUndimmed() {
-        ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New note").assertIsDisplayed()
         val before = ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
         ui.mainClock.autoAdvance = false
         ui.runOnIdle {
@@ -211,43 +275,120 @@ class HomeTest {
             val bitmap = ui.activity.window.decorView.drawToBitmap()
             org.junit.Assert.assertEquals(0xFF0B0B0B.toInt(), bitmap.getPixel(bitmap.width / 2, 1))
         }
-        ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New note").assertIsDisplayed()
         screen("home-dark")
     }
 
-    @Test fun editorTabReleaseMovesDraftSmoothlyAndKeepsFocus() {
-        ui.onNodeWithText("New note").performClick()
-        val field = ui.onNodeWithTag("entry-text")
-        field.performTextInput("Draft")
-        ui.waitForIdle()
-        fun top() = field.fetchSemanticsNode().boundsInRoot.top
-        val initial = top()
-        ui.mainClock.autoAdvance = false
-        ui.onNodeWithText("To-do").performClick()
-        val positions = List(48) {
-            ui.mainClock.advanceTimeByFrame()
-            top()
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun sketchbookPaperStaysFixedBehindScrollingNotes() {
+        val book = (ui.activity.application as QuickNotes).notebook
+        kotlinx.coroutines.runBlocking {
+            repeat(10) { book.save(Entry(text = "Sketch idea ${it + 1}")) }
         }
-        val end = positions.last()
-        org.junit.Assert.assertTrue("Expected smooth travel: $positions",
-            end > initial && positions.any { it > initial && it < end } &&
-            positions.zipWithNext().all { (a,b) -> kotlin.math.abs(a-b) < (end-initial)*.4f })
-        ui.mainClock.autoAdvance = true
-        ui.onNodeWithText("Note").performClick()
+        ui.onNodeWithText("Sketch idea 10").assertIsDisplayed()
+        screen("sketch-dark")
+        // Sample the margin outside the cards, inside the list viewport.
+        fun margin() = ui.runOnIdle {
+            val frame = ui.activity.window.decorView.drawToBitmap()
+            List(160) { frame.getPixel(20, frame.height / 2 + it) }
+        }
+        val before = margin()
+        org.junit.Assert.assertTrue(before.distinct().size > 3)
+        ui.onNodeWithTag("notebook-pages").performTouchInput { swipeUp() }
         ui.waitForIdle()
-        org.junit.Assert.assertEquals(initial, top(), 1f)
-        field.assertIsFocused().performTextInput(" remains")
-        ui.onNodeWithText("Draft remains").assertIsDisplayed()
+        org.junit.Assert.assertEquals(before, margin())
+    }
+
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun toggleStylesBeforeTyping() {
+        ui.onNodeWithContentDescription("New note").performClick()
+        val field=ui.onNodeWithTag("entry-text")
+        ui.onNodeWithContentDescription("Heading").performClick()
+        field.assertIsFocused().performTextInput("Shopping list")
+        field.performTextInput("\n")
+        ui.onNodeWithContentDescription("Heading").assertIsOff()
+        ui.onNodeWithContentDescription("Bold").performClick()
+        ui.onNodeWithContentDescription("Underline").performClick()
+        field.performTextInput("Coffee")
+        ui.onNodeWithContentDescription("Bold").assertIsOn()
+        screen("formatted-dark")
+        assertEditorPaper()
+        ui.onNodeWithText("To-do").assertDoesNotExist()
+        ui.onNodeWithText("Note").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Underline").assertIsOn()
+        field.assertIsFocused()
+    }
+
+    @Test fun styleSelectionAndReopenNote() {
+        val book=(ui.activity.application as QuickNotes).notebook
+        val body="Weekend plans\nWalk by the river before sunset."
+        ui.onNodeWithContentDescription("New note").performClick()
+        val field=ui.onNodeWithTag("entry-text")
+        field.performTextInput(body)
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(4))
+        ui.onNodeWithContentDescription("Heading").performClick().assertIsOn()
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(14,18))
+        ui.onNodeWithContentDescription("Bold").performClick().assertIsOn()
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(26,31))
+        ui.onNodeWithContentDescription("Italic").performClick().assertIsOn()
+        ui.onNodeWithContentDescription("Underline").performClick().assertIsOn()
+        field.assertIsFocused().performTextInputSelection(androidx.compose.ui.text.TextRange(body.length))
+        screen("formatted-editor")
+        assertEditorPaper()
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(5000) { book.entries.value.isNotEmpty() }
+        val note=book.entries.value.single()
+        org.junit.Assert.assertEquals(body,note.text)
+        org.junit.Assert.assertEquals("B".repeat(13)+"A"+"C".repeat(4)+"A".repeat(8)+"M".repeat(5)+"A".repeat(body.length-31), note.formatting)
+        ui.onNodeWithText(body).assertIsDisplayed()
+        screen("formatted-card")
+        ui.onNodeWithText(body).performClick()
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(26,31))
+        ui.onNodeWithContentDescription("Italic").assertIsOn()
+        ui.onNodeWithContentDescription("Underline").assertIsOn().performClick().assertIsOff()
+        ui.onNodeWithContentDescription("Close editor").performClick()
+        ui.onNodeWithText("Discard changes?").assertIsDisplayed()
+    }
+
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun darkTaskEditorHasContinuousPaper() {
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithContentDescription("New to-do").performClick()
+        ui.onNodeWithTag("entry-text").performTextInput("Pick up coffee")
+        ui.onNodeWithText("+ Set reminder").assertIsDisplayed()
+        screen("task-editor-dark")
+        assertEditorPaper()
+    }
+
+    @Test fun taskEditorKeepsTypeWhenCreatedAndReopened() {
+        ui.onNodeWithText("To-dos").performClick()
+        ui.onNodeWithContentDescription("New to-do").performClick()
+        val field = ui.onNodeWithTag("entry-text")
+        fun checkTaskEditor() {
+            ui.onNodeWithText("Note").assertDoesNotExist()
+            ui.onNodeWithText("To-do").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Bold").assertDoesNotExist()
+            ui.onNodeWithText("+ Set reminder").assertIsDisplayed()
+        }
+        checkTaskEditor()
+        field.assertIsFocused().performTextInput("Pick up coffee")
+        screen("task-editor")
+        assertEditorPaper()
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("To-dos").assertIsSelected()
+        ui.onNodeWithText("Pick up coffee").performClick()
+        checkTaskEditor()
     }
 
     @Test fun swipeBetweenListsAndSwitchBackByTap() {
         val pages = ui.onNodeWithTag("notebook-pages")
         pages.performTouchInput { swipeLeft() }
         ui.onNodeWithText("To-dos").assertIsSelected()
-        ui.onNodeWithText("New to-do").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New to-do").assertIsDisplayed()
         pages.performTouchInput { swipeRight() }
         ui.onNodeWithText("Notes").assertIsSelected()
-        ui.onNodeWithText("New note").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New note").assertIsDisplayed()
         ui.onNodeWithText("To-dos").performClick()
         ui.onNodeWithText("To-dos").assertIsSelected()
     }
@@ -255,7 +396,7 @@ class HomeTest {
     @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
     @Test fun wheelSwipeSnapsAndRejectsPastTime() {
         ui.onNodeWithText("To-dos").performClick()
-        ui.onNodeWithText("New to-do").performClick()
+        ui.onNodeWithContentDescription("New to-do").performClick()
         ui.onNodeWithText("+ Set reminder").performClick()
         ui.onNodeWithText("Today").performClick()
         ui.onNodeWithTag("Hours").performScrollToIndex(6000)
@@ -283,7 +424,7 @@ class HomeTest {
         org.junit.Assert.assertEquals(0,reminderHour(12,false))
         org.junit.Assert.assertEquals(12,reminderHour(12,true))
         ui.onNodeWithText("To-dos").performClick()
-        ui.onNodeWithText("New to-do").performClick()
+        ui.onNodeWithContentDescription("New to-do").performClick()
         ui.onNodeWithTag("entry-text").performTextInput("Call Mom")
         ui.onNodeWithText("+ Set reminder").performClick()
         ui.onNodeWithContentDescription("Next month").performClick()
@@ -329,13 +470,28 @@ class HomeTest {
         ui.waitUntil(5000) { book.entries.value.any { it.manual && it.category=="Health" && it.alarm && it.repeatDays==1 } }
     }
 
+    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    @Test fun darkPictureFolders() {
+        val book=(ui.activity.application as QuickNotes).notebook
+        kotlinx.coroutines.runBlocking {
+            book.createAlbum("Travel ideas")
+            book.createAlbum("Reading list")
+        }
+        ui.onNodeWithText("Pictures").performClick()
+        ui.onNodeWithText("Travel ideas").assertIsDisplayed()
+        screen("folders-dark")
+        ui.onNodeWithText("Reading list").performClick()
+        ui.onNodeWithText("No pictures yet").assertIsDisplayed()
+        screen("album-dark")
+    }
+
     @Test fun createFolderAndCopyFromNotes() {
         val book=(ui.activity.application as QuickNotes).notebook
         val frame=ui.runOnIdle { ui.activity.window.decorView.drawToBitmap() }
         val jpeg=checkNotNull(encodeScreen(frame))
         kotlinx.coroutines.runBlocking { book.save(Entry(text="Receipt"),jpeg) }
         ui.onNodeWithText("Pictures").performClick()
-        ui.onNodeWithText("New folder").performClick()
+        ui.onNodeWithContentDescription("New folder").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("Receipts")
         ui.onNodeWithText("Create").performClick()
         ui.waitUntil(5000) { ui.onAllNodesWithText("From notes").fetchSemanticsNodes().isNotEmpty() }
@@ -344,9 +500,16 @@ class HomeTest {
         ui.waitUntil(5000) { book.folders.value.single().pictures.size==1 }
         ui.onNodeWithContentDescription("All folders").performClick()
         ui.onNodeWithText("1 picture").assertIsDisplayed()
+        ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Picture").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitForIdle()
         screen("pictures")
         ui.onNodeWithText("Receipts").performClick()
         ui.onNodeWithText("Add photos").assertIsDisplayed()
+        ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Picture").fetchSemanticsNodes().isNotEmpty() }
+        screen("album")
+        ui.onNodeWithContentDescription("Picture").performClick()
+        ui.onNodeWithText("Close").performClick()
+        ui.onNodeWithText("From notes").assertIsDisplayed()
         org.junit.Assert.assertTrue(book.entries.value.single().hasImage)
     }
 
@@ -374,17 +537,17 @@ class HomeTest {
     }
 
     @Test fun createSearchCompleteAndDelete() {
-        ui.onNodeWithContentDescription("Start voice capture").assertIsDisplayed()
+        ui.onNodeWithContentDescription("New note").assertIsDisplayed()
         screen("home")
         enter("New note", "Try a new route along the river next weekend.")
         ui.onNodeWithText("To-dos").performClick()
-        ui.onNodeWithText("New note").assertDoesNotExist()
+        ui.onNodeWithContentDescription("New note").assertDoesNotExist()
         enter("New to-do", "Pick up coffee")
         screen("tasks")
         ui.onNodeWithText("river", substring = true).assertDoesNotExist()
         ui.onNodeWithText("Notes").performClick()
         ui.onNodeWithText("Pick up coffee").assertDoesNotExist()
-        ui.onNodeWithText("New to-do").assertDoesNotExist()
+        ui.onNodeWithContentDescription("New to-do").assertDoesNotExist()
         ui.onNodeWithText("river", substring = true).assertIsDisplayed()
         screen("entries")
         ui.onNodeWithText("To-dos").performClick()

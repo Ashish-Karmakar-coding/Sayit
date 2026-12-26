@@ -37,7 +37,8 @@ internal fun SQLiteDatabase.photoBytes(id:Long):ByteArray {
 
 /** Portable logical snapshot. No raw SQL, file paths or account credentials in the file. */
 internal object Backup {
-    private const val MAGIC="QuickNotes/1"
+    private const val MAGIC="QuickNotes/2"
+    private const val LEGACY="QuickNotes/1"
     private const val TEXT_LIMIT=1024*1024
     private fun DataOutputStream.bytes(value:ByteArray) {
         writeInt(value.size)
@@ -62,11 +63,12 @@ internal object Backup {
                 }
             }
             out.writeBoolean(false)
-            db.rawQuery("SELECT id,kind,body,category,done,created,manual,due,period,alarm,fired,snooze FROM entries ORDER BY id",null).use { c ->
+            db.rawQuery("SELECT id,kind,body,category,done,created,manual,due,period,alarm,fired,snooze,formatting FROM entries ORDER BY id",null).use { c ->
                 while(c.moveToNext()) {
                     out.writeBoolean(true)
                     for(i in 1..3) out.text(c.getString(i))
                     for(i in 4..11) out.writeLong(c.getLong(i))
+                    out.text(c.getString(12))
                     db.rawQuery("SELECT caption,image FROM parts WHERE owner=? ORDER BY pos,id",arrayOf(c.getString(0))).use { p ->
                         while(p.moveToNext()) {
                             out.writeBoolean(true)
@@ -101,7 +103,8 @@ internal object Backup {
     fun read(db:SQLiteDatabase,input:InputStream):Set<Long> {
         val inserted=mutableSetOf<Long>()
         DataInputStream(BufferedInputStream(GZIPInputStream(input))).use { data ->
-            require(data.readUTF()==MAGIC)
+            val version=data.readUTF()
+            require(version==MAGIC || version==LEGACY)
             val empty = android.database.DatabaseUtils.longForQuery(db,
                 "SELECT (SELECT count(*) FROM entries)+(SELECT count(*) FROM albums)",null)==0L
             val labels=mutableListOf<Pair<String,String>>()
@@ -137,9 +140,14 @@ internal object Backup {
                         put(key,value)
                     }
                 }
+                val formatting=if(version==MAGIC) data.text() else ""
+                require(validFormatting(body,formatting) && (kind==Kind.NOTE || formatting.isEmpty()))
+                values.put("formatting",formatting)
                 val existing=db.rawQuery("SELECT id FROM entries WHERE kind=? AND created=? AND body=? LIMIT 1",
                     arrayOf(kind.name,values.getAsString("created"),body)).use { if(it.moveToFirst()) it.getLong(0) else null }
                 val id=existing ?: db.insertOrThrow("entries",null,values).also { inserted.add(it) }
+                if(existing!=null && formatting.isNotEmpty()) db.execSQL(
+                    "UPDATE entries SET formatting=? WHERE id=? AND formatting=''",arrayOf<Any>(formatting,id))
                 // Match each existing attachment once. A newer backup can extend a collection.
                 val unmatched=mutableSetOf<Long>()
                 var pos=0
@@ -185,7 +193,7 @@ internal object Backup {
                     if(!exists) db.insertPicture(album,created,image)
                 }
             }
-            require(data.readUTF()==MAGIC && data.read()==-1)
+            require(data.readUTF()==version && data.read()==-1)
         }
         return inserted
     }

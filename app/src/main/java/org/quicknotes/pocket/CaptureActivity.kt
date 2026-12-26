@@ -102,7 +102,7 @@ class CaptureActivity : ComponentActivity() {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 startConversation()
             } else if (locked) {
-                problem("Unlock to get started", "Tap the mic in Quick Notes once while unlocked to allow recording.")
+                problem("Unlock to get started", "Open Quick Notes settings and tap Start setup to allow recording.")
             } else {
                 permission.launch(Manifest.permission.RECORD_AUDIO)
             }

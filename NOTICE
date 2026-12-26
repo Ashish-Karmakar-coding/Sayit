@@ -1,6 +1,10 @@
 Quick Notes
 Original application code licensed under the Apache License, Version 2.0.
 
+Patrick Hand by Patrick Wagesreiter, copyright 2010-2012, is bundled under
+the SIL Open Font License 1.1. See app/src/main/assets/licenses/patrick_hand_license.txt.
+https://github.com/google/fonts/tree/main/ofl/patrickhand
+
 Includes these open source components under Apache License 2.0
 
 sherpa-onnx 1.12.39 by the sherpa-onnx contributors
