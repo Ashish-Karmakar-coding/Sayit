@@ -18,6 +18,7 @@ import kotlin.math.abs
 enum class SpeechStage { READY, HEARING, DECODING }
 
 interface SpeechInput {
+    val level: Float get() = 0f
     suspend fun prepare()
     suspend fun listen(finish: AtomicBoolean, dictation: Boolean, update: (SpeechStage) -> Unit): String
 }
@@ -25,8 +26,21 @@ interface SpeechInput {
 private const val RATE = 16_000
 private const val FRAME = 512
 
+// One reading per 32 ms audio frame. Compress the range, with a fast attack
+// and slower decay so quiet syllables show up without individual peaks flashing.
+internal fun meterLevel(frame:FloatArray, previous:Float):Float {
+    if(frame.isEmpty()) return 0f
+    var power=0f
+    for(sample in frame) power+=sample*sample
+    val rms=kotlin.math.sqrt(power/frame.size)
+    val target=kotlin.math.sqrt(((rms-.002f)/.12f).coerceIn(0f,1f))
+    return previous+(target-previous)*(if(target>previous) .62f else .19f)
+}
+
 /** One Whisper session per process. The detector and audio belong to a single turn. */
 class OfflineSpeech(private val context: Context) : SpeechInput {
+    @Volatile override var level=0f
+        private set
     private val microphone = Mutex()
     private val model by lazy {
         val whisper = OfflineWhisperModelConfig(
@@ -75,6 +89,7 @@ class OfflineSpeech(private val context: Context) : SpeechInput {
                         check(n > 0)
                         for (i in 0 until n) frame[i] = samples[i] / 32768f
                         if (n < FRAME) frame.fill(0f, n)
+                        level=meterLevel(frame,level)
                         frame.copyInto(audio, count)
                         count += FRAME
                         vad.acceptWaveform(frame)
@@ -87,6 +102,7 @@ class OfflineSpeech(private val context: Context) : SpeechInput {
                         if (!vad.empty() || (!hearing && count >= RATE * 8)) break
                     }
                 } finally {
+                    level=0f
                     recorder.release()
                 }
             } finally {

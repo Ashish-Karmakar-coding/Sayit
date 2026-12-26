@@ -81,7 +81,7 @@ class CaptureActivity : ComponentActivity() {
         setContent {
             NotesTheme {
                 BackHandler { leave() }
-                CaptureScreen(state, closing = closing, onDismissed = { finish() },
+                CaptureScreen(state, closing = closing, onDismissed = { finish() }, level = { app.speech.level },
                     onMotion = { scale, width ->
                         pop = scale.coerceAtLeast(0f)
                         spread = width

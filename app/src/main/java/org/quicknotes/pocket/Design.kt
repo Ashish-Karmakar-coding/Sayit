@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlin.math.*
-import kotlinx.coroutines.launch
+import androidx.compose.animation.Crossfade
 
 private val Ink = Color(0xFF0B0B0B)
 private val Snow = Color(0xFFF8F8F8)
@@ -121,7 +121,7 @@ private fun Orb(diameter: Dp, modifier: Modifier = Modifier, content: @Composabl
 internal fun Modifier.pressSpring(pressedScale: Float = .92f): Modifier {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) pressedScale else 1f,
-        if (pressed) tween(95) else spring(dampingRatio = .62f, stiffness = 420f),
+        if (pressed) tween(90, easing = LinearOutSlowInEasing) else spring(dampingRatio = .68f, stiffness = 510f),
         label = "touch rebound")
     return graphicsLayer { scaleX = scale; scaleY = scale }.pointerInput(Unit) {
         awaitEachGesture {
@@ -151,7 +151,8 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
                     val progress = raw.coerceIn(0f, labels.lastIndex.toFloat())
                     val travel = abs(sin(PI.toFloat() * progress))
                     translationX = progress * cellWidth.toPx()
-                    scaleX = .65f + .29f * travel - abs(raw - progress)
+                    scaleX = .62f + .34f * travel * travel - abs(raw - progress)
+                    scaleY = 1f - .18f * travel
                 }
                 .background(colors.primary, CircleShape))
         }
@@ -164,7 +165,13 @@ internal fun Segments(labels: List<String>, selectedIndex: Int, counts: List<Int
                     .clip(RoundedCornerShape(14.dp)).semantics { selected = active }
                     .clickable(role = Role.Tab) { select(index) }.padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.graphicsLayer {
+                        val distance = abs((pagePosition?.invoke() ?: position) - index).coerceAtMost(1f)
+                        val focus = 1f - distance * distance * (3f - 2f * distance)
+                        scaleX = .965f + .035f * focus
+                        scaleY = scaleX
+                        translationY = -1.dp.toPx() * focus
+                    }, verticalAlignment = Alignment.CenterVertically) {
                         Text(title, fontSize = 16.sp, letterSpacing = (-.3).sp, fontWeight = FontWeight.SemiBold,
                             color = tint, textAlign = TextAlign.Center)
                         if (showCounts) {
@@ -210,11 +217,11 @@ fun PaperStack() {
 @Composable
 internal fun Modifier.enterPage(): Modifier {
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(progress) { progress.animateTo(1f, spring(dampingRatio = .84f, stiffness = 310f)) }
+    LaunchedEffect(progress) { progress.animateTo(1f, spring(dampingRatio = .74f, stiffness = 335f)) }
     return graphicsLayer {
         alpha = (progress.value * 1.8f).coerceIn(0f, 1f)
-        translationY = (1f - progress.value) * 16.dp.toPx()
-        scaleX = .99f + .01f * progress.value
+        translationY = (1f - progress.value) * 22.dp.toPx()
+        scaleX = .978f + .022f * progress.value
         scaleY = scaleX
     }
 }
@@ -237,17 +244,17 @@ internal fun islandBounds(size: Size, density: Float, progress: Float, pop: Floa
 
 // Reveal the glass from the centre without stretching the glyph or resizing
 // the Android window on each frame. The controls travel with the ends.
-private fun Modifier.islandReveal(pop: State<Float>, spread: State<Float>) =
+private fun Modifier.islandReveal(pop: FloatState, spread: FloatState) =
     graphicsLayer {
-        val scale = pop.value.coerceAtLeast(0f)
+        val scale = pop.floatValue.coerceAtLeast(0f)
         scaleX = scale
         scaleY = scale
         transformOrigin = TransformOrigin(.5f, (49.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(.5f))
-        translationY = (1f - pop.value) * 32.dp.toPx()
+        translationY = (1f - pop.floatValue) * 32.dp.toPx()
     }.drawWithCache {
         val mask = Path()
         onDrawWithContent {
-            val p = spread.value
+            val p = spread.floatValue
             if (p >= 1f) {
                 drawContent()
             } else {
@@ -259,12 +266,13 @@ private fun Modifier.islandReveal(pop: State<Float>, spread: State<Float>) =
     }
 
 @Composable
-private fun Modifier.islandControl(side: Float, spread: State<Float>): Modifier {
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-    val direction = if (rtl) -side else side
-    return graphicsLayer {
-        translationX = direction * (1f - spread.value) * 92.dp.toPx()
-        val t = ((spread.value - .60f) / .40f).coerceIn(0f, 1f)
+private fun Modifier.islandControl(side: Float, spread: FloatState): Modifier {
+    // Place before compositing alpha so the touch region and the faded
+    // layer both follow the button, including on software renderers.
+    return offset {
+        IntOffset((side * (1f - spread.floatValue) * 92.dp.toPx()).roundToInt(), 0)
+    }.graphicsLayer {
+        val t = ((spread.floatValue - .60f) / .40f).coerceIn(0f, 1f)
         val reveal = t * t * (3f - 2f * t)
         alpha = (reveal * 1.25f).coerceAtMost(1f)
         scaleX = .55f + .45f * reveal
@@ -272,8 +280,21 @@ private fun Modifier.islandControl(side: Float, spread: State<Float>): Modifier 
     }
 }
 
+// Smoothstep gives zero velocity at each join, including the rebound.
+internal fun motionStep(time:Float, start:Float, end:Float):Float {
+    val u=((time-start)/(end-start)).coerceIn(0f,1f)
+    return u*u*(3f-2f*u)
+}
+
+internal fun islandSpread(ms:Float):Float = when {
+    ms < 424f -> motionStep(ms,158f,424f)
+    ms < 552f -> 1f-.066f*motionStep(ms,424f,552f)
+    else -> .934f+.066f*motionStep(ms,552f,735f)
+}
+
 @Composable
 fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
+                  level: () -> Float = { 0f },
                   onExpanded: () -> Unit = {},
                   closing: Boolean = false, onDismissed: () -> Unit = {},
                   onMotion: (Float, Float) -> Unit = { _, _ -> }) {
@@ -284,48 +305,37 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
     val error = state.phase == Phase.ERROR
     val busy = state.phase in listOf(Phase.PREPARING, Phase.DECODING, Phase.SAVING)
     val saved = state.phase == Phase.SAVED
-    val entrance = remember { Animatable(0f) }
-    val spread = remember { Animatable(0f) }
+    val entrance = remember { mutableFloatStateOf(0f) }
+    val spread = remember { mutableFloatStateOf(0f) }
     val motion by rememberUpdatedState(onMotion)
     val expanded by rememberUpdatedState(onExpanded)
     val dismissed by rememberUpdatedState(onDismissed)
-    // Both tracks run on the Compose frame clock. Changing direction cancels
-    // the previous track, keeping the exact values reached on the last frame.
+    // One frame clock drives the glass, its shadow and both controls. On a
+    // mid-expansion cancel, fold from the last rendered size without snapping.
     LaunchedEffect(closing) {
-        if (closing) {
-            val foldMs = (315 * spread.value).roundToInt()
-            if (foldMs > 0) {
-                spread.animateTo(0f, tween(foldMs, easing = CubicBezierEasing(.36f, 0f, .18f, 1f))) { motion(entrance.value, value) }
+        val initialPop = entrance.floatValue
+        val initialWidth = spread.floatValue
+        val fold = 296f * initialWidth
+        val duration = if (closing) (fold + 218f * initialPop).roundToInt().coerceAtLeast(1) else 735
+        animate(0f, duration.toFloat(), animationSpec = tween(duration, easing = LinearEasing)) { ms, _ ->
+            if (closing) {
+                spread.floatValue = initialWidth * (1f - motionStep(ms, 0f, fold.coerceAtLeast(1f)))
+                val lift = .048f * initialWidth * motionStep(ms, fold * .68f, fold + 22f)
+                entrance.floatValue = initialPop * (1f + lift) *
+                    (1f - motionStep(ms, fold + 22f * initialPop, duration.toFloat()))
+            } else {
+                entrance.floatValue = when {
+                    ms < 172f -> 1.095f * LinearOutSlowInEasing.transform(ms / 172f)
+                    ms < 314f -> 1.095f - .115f * motionStep(ms,172f,314f)
+                    else -> .98f + .02f * motionStep(ms,314f,416f)
+                }
+                spread.floatValue = islandSpread(ms)
             }
-            val start = entrance.value
-            if (start > 0f) {
-                entrance.animateTo(0f, keyframes {
-                    durationMillis = 255
-                    start at 0 using FastOutSlowInEasing
-                    (start * 1.055f) at 76 using CubicBezierEasing(.42f, 0f, .46f, 1f)
-                    0f at 255
-                }) { motion(value, spread.value) }
-            }
-            dismissed()
-        } else {
-            // Overlap the circle's spring with the horizontal reveal. Keep
-            // the rebound inside the window so its rounded ends never clip.
-            launch { entrance.animateTo(1f, spring(dampingRatio = .56f, stiffness = 435f)) { motion(value, spread.value) } }
-            val settle = CubicBezierEasing(.36f, 0f, .4f, 1f)
-            spread.animateTo(1f, keyframes {
-                durationMillis = 810
-                0f at 0
-                0f at 155 using CubicBezierEasing(.32f, 0f, .28f, 1f)
-                1f at 435 using settle
-                .919f at 555 using settle
-                1f at 672 using settle
-                .991f at 748 using settle
-                1f at 810
-            }) { motion(entrance.value, value) }
-            expanded()
+            motion(entrance.floatValue, spread.floatValue)
         }
+        if (closing) dismissed() else expanded()
     }
-    val opening by remember { derivedStateOf { spread.value < .60f } }
+    val opening by remember { derivedStateOf { spread.floatValue < .60f } }
     val pulse by animateFloatAsState(when {
         saved -> 1.12f
         state.hearing && listening -> 1.08f
@@ -333,35 +343,47 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
         else -> 1f
     }, spring(.62f, 335f), label = "mic response")
     val resize = if (consent || error) Modifier else Modifier.animateContentSize(spring(.87f, 460f))
-    Glass(Modifier.widthIn(max = 560.dp).fillMaxWidth().islandReveal(entrance.asState(), spread.asState()).then(resize)) {
+    Glass(Modifier.widthIn(max = 560.dp).fillMaxWidth().islandReveal(entrance, spread).then(resize)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(78.dp), contentAlignment = Alignment.Center) {
                 if (listening || busy || state.phase == Phase.PROMPT) {
-                    ListeningWave(state.hearing, spread)
+                    ListeningWave(state.hearing, spread, level)
                 }
                 Orb(66.dp, Modifier.graphicsLayer {
-                    scaleX = 1f + (pulse - 1f) * spread.value
+                    scaleX = 1f + (pulse - 1f) * spread.floatValue
                     scaleY = scaleX
                 }.semantics {
                     contentDescription = state.title.ifBlank { "Listening" }
                     liveRegion = LiveRegionMode.Polite
                 }) {
-                    when {
-                        saved -> Icon(Icons.Outlined.Check, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                        busy && !opening -> CircularProgressIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                        else -> Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    val glyph = when {
+                        saved -> Phase.SAVED
+                        busy && !opening -> Phase.DECODING
+                        else -> Phase.LISTENING
+                    }
+                    Crossfade(glyph, animationSpec = tween(150), label = "Mic status") { status ->
+                        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            when (status) {
+                                Phase.SAVED -> Icon(Icons.Outlined.Check, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                                Phase.DECODING -> CircularProgressIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                                else -> Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                            }
+                        }
                     }
                 }
                 if (!opening && !consent && !error && !saved && state.phase != Phase.SAVING) {
-                    IconButton(cancel, Modifier.align(Alignment.CenterStart).islandControl(1f, spread.asState()).pressSpring(.82f)
-                        .background(foreground.copy(alpha = .08f), CircleShape)) {
-                        Icon(Icons.Outlined.Close, "Cancel", tint = foreground)
+                    // Move the entire touch target, outside Material's internal bounds.
+                    Box(Modifier.align(Alignment.CenterStart).islandControl(1f, spread)) {
+                        IconButton(cancel, Modifier.pressSpring(.88f).background(foreground.copy(alpha = .08f), CircleShape)) {
+                            Icon(Icons.Outlined.Close, "Cancel", tint = foreground)
+                        }
                     }
                     if (listening) {
-                        IconButton(done, Modifier.align(Alignment.CenterEnd).islandControl(-1f, spread.asState()).pressSpring(.82f)
-                            .background(foreground.copy(alpha = .08f), CircleShape)) {
-                            Icon(Icons.Outlined.Check, "Done speaking", tint = foreground)
+                        Box(Modifier.align(Alignment.CenterEnd).islandControl(-1f, spread)) {
+                            IconButton(done, Modifier.pressSpring(.88f).background(foreground.copy(alpha = .08f), CircleShape)) {
+                                Icon(Icons.Outlined.Check, "Done speaking", tint = foreground)
+                            }
                         }
                     }
                 }
@@ -388,26 +410,28 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
 }
 
 @Composable
-private fun ListeningWave(hearing: Boolean, spread: Animatable<Float, AnimationVector1D>) {
+private fun ListeningWave(hearing: Boolean, spread: FloatState, level: () -> Float) {
     val loop = rememberInfiniteTransition(label = "sound")
     val phase by loop.animateFloat(0f, 2f * PI.toFloat(),
         infiniteRepeatable(tween(2150, easing = LinearEasing)), label = "wave")
-    val strength by animateFloatAsState(if (hearing) 1f else .54f, spring(.62f, 310f), label = "voice")
+    val strength by animateFloatAsState(if (hearing) .42f else .28f, spring(.77f, 310f), label = "voice")
     val color = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(60.dp).graphicsLayer {
-        alpha = ((spread.value - .38f) / .62f).coerceIn(0f, 1f)
-        scaleX = .45f + spread.value * .55f
+        alpha = ((spread.floatValue - .38f) / .62f).coerceIn(0f, 1f)
     }) {
         val gap = 38.dp.toPx()
-        val span = center.x - gap
+        val span = (center.x - gap).coerceAtLeast(0f)
+        val width = (span - (1f - spread.floatValue) * 102.dp.toPx()).coerceAtLeast(0f)
+        if (width < 1f) return@Canvas
         val bars = (span / 5.dp.toPx()).toInt()
         val t = phase
+        val amplitude = (strength + .76f * level()).coerceAtMost(1.12f)
         repeat(bars.coerceAtLeast(0)) { i ->
             val u = (i + .5f) / bars
             val envelope = sin(PI.toFloat() * u)
             val beat = .54f + .27f * sin(t * 2 - u * 11) + .19f * cos(t * 3 + u * 21)
-            val h = .4.dp.toPx() + center.y * .88f * strength * envelope * beat
-            val distance = gap + span * u
+            val h = .4.dp.toPx() + center.y * .88f * amplitude * envelope * beat
+            val distance = gap + width * u
             for (side in -1..1 step 2) {
                 val x = center.x + side * distance
                 drawLine(color, Offset(x, center.y - h), Offset(x, center.y + h),

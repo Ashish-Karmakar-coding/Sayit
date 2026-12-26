@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -17,6 +18,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.graphicsLayer
@@ -30,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -162,7 +166,12 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().enterPage(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
-                    if (searching) {
+                    AnimatedContent(searching, transitionSpec = {
+                        val direction = if (targetState) 1 else -1
+                        (fadeIn(tween(165)) + slideInVertically(spring(.8f, 410f)) { direction * it / 4 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutVertically(tween(140)) { -direction * it / 5 })
+                    }, label = "Search header") { showSearch ->
+                    if (showSearch) {
                         val focus = remember { FocusRequester() }
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
                             .focusRequester(focus), singleLine = true, placeholder = { Text(if (pictures) "Search folders" else if (filter == Kind.NOTE) "Search notes" else "Search to-dos") },
@@ -171,21 +180,32 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             shape = RoundedCornerShape(20.dp))
                         LaunchedEffect(Unit) { focus.requestFocus() }
                     } else DashboardHeader({ if (pictures) { album=null; createAlbum=false }; searching = true }, settings)
+                    }
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
                         val counts = remember(items) { Kind.entries.map { kind -> items.count { it.kind == kind } } }
                         Segments(listOf("Notes", "To-dos", "Pictures"), pager.currentPage, counts + folders.size,
                             pagePosition = { pager.currentPage + pager.currentPageOffsetFraction }) { index ->
                             scope.launch {
-                                pager.animateScrollToPage(index, animationSpec = spring(.88f, 300f))
+                                pager.animateScrollToPage(index, animationSpec = spring(.83f, 370f))
                             }
                         }
                     }
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("notebook-pages"),
-                        flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(.88f, 300f)),
+                        flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(.83f, 370f)),
                         pageSpacing = 8.dp, verticalAlignment = Alignment.Top) { page ->
+                        val pageLayer = Modifier.fillMaxSize().graphicsLayer {
+                            val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page))
+                            val travel = motionStep(distance, 0f, 1f)
+                            alpha = 1f - .42f * travel
+                            translationY = 10.dp.toPx() * travel
+                            scaleX = 1f - .025f * travel
+                            scaleY = scaleX
+                        }
                         if (page == Kind.entries.size) {
-                            PictureLibrary(notebook, query, album, { album=it; if(it!=null) notebook.selectFolder(it); closeSearch() },
-                                createAlbum, { createAlbum=false }, pictures)
+                            Box(pageLayer) {
+                                PictureLibrary(notebook, query, album, { album=it; if(it!=null) notebook.selectFolder(it); closeSearch() },
+                                    createAlbum, { createAlbum=false }, pictures)
+                            }
                             return@HorizontalPager
                         }
                         val kind = Kind.entries[page]
@@ -205,11 +225,7 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             if (selectedLabel in listOf("Upcoming","Overdue")) matches.sortedBy { it.snooze.takeIf { t -> t>0 } ?: it.due }
                             else matches
                         }
-                        Column(Modifier.fillMaxSize().graphicsLayer {
-                            val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f)
-                            // Smooth the end of the travel without resizing the text on every frame.
-                            alpha = 1f - .52f * distance * distance * (3f - 2f * distance)
-                        }) {
+                        Column(pageLayer) {
                             Row(Modifier.padding(start = 18.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
                                     val times = if (kind == Kind.TASK) listOf("Upcoming", "Overdue") else emptyList()
@@ -285,9 +301,9 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
                             contentPadding = PaddingValues(8.dp)) {
                             AnimatedContent(filter, transitionSpec = {
-                                val direction = if (targetState == Kind.TASK) 1 else -1
-                                (slideInVertically { direction * it / 2 } + fadeIn()) togetherWith
-                                    (slideOutVertically { -direction * it / 2 } + fadeOut())
+                                val direction = if ((targetState?.ordinal ?: 2) > (initialState?.ordinal ?: 2)) 1 else -1
+                                (slideInVertically(spring(.76f,420f)) { direction * it / 2 } + fadeIn(tween(170))) togetherWith
+                                    (slideOutVertically(tween(150)) { -direction * it / 2 } + fadeOut(tween(125)))
                             }, label = "Create action") { kind ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (kind == Kind.NOTE) Icons.Outlined.Edit else Icons.Outlined.Add, null, Modifier.size(20.dp))
@@ -319,13 +335,15 @@ private fun Home(notebook: Notebook, voice: () -> Unit, settings: () -> Unit) {
 private fun EntryCard(entry: Entry, now: Long, modifier: Modifier, edit: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val task = entry.kind == Kind.TASK
+    val ink by animateColorAsState(if (entry.done) colors.onSurfaceVariant else colors.onSurface,
+        tween(190), label = "Task text")
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 9.dp).pressSpring(.975f).clip(RoundedCornerShape(20.dp))
         .background(colors.surface).clickable(onClickLabel = "Edit", onClick = edit)
         .padding(start = if (task) 7.dp else 19.dp, end = 18.dp, top = 12.dp, bottom = 13.dp)) {
         if (task) TaskCheck(entry.done, toggle)
         Column(Modifier.weight(1f).padding(top = 6.dp, start = if (task) 3.dp else 0.dp, bottom = 4.dp)) {
             Text(entry.text, fontSize = 17.sp, letterSpacing = (-.25).sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                color = if (entry.done) colors.onSurfaceVariant else colors.onSurface,
+                color = ink,
                 textDecoration = if (entry.done) TextDecoration.LineThrough else TextDecoration.None)
             Spacer(Modifier.height(10.dp))
             val time = Instant.ofEpochMilli(entry.created).atZone(ZoneId.systemDefault())
@@ -366,7 +384,12 @@ private fun TaskCheck(done: Boolean, toggle: () -> Unit) {
             scaleY = scaleX
             alpha = (progress * 2).coerceIn(0f, 1f)
         }.background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Check, null, Modifier.size(17.dp), tint = colors.onPrimary)
+            Icon(Icons.Outlined.Check, null, Modifier.size(17.dp).drawWithContent {
+                val revealed = motionStep(progress,.28f,1f)
+                clipRect(right=size.width*revealed) {
+                    this@drawWithContent.drawContent()
+                }
+            }, tint = colors.onPrimary)
         }
     }
 }

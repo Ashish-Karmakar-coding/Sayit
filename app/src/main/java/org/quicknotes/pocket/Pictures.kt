@@ -84,8 +84,15 @@ private fun Photo(book: Notebook, id: Long, modifier: Modifier, large:Boolean=fa
     }
     val bitmap=image
     if(bitmap==null) Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer))
-    else Image(bitmap,if (source==null) "Picture" else "Note screenshot", modifier,
-        contentScale=if(large) ContentScale.Fit else ContentScale.Crop)
+    else {
+        val reveal=remember(bitmap) { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(bitmap) { reveal.animateTo(1f,androidx.compose.animation.core.tween(210)) }
+        Image(bitmap,if (source==null) "Picture" else "Note screenshot", modifier.graphicsLayer {
+            alpha=reveal.value
+            scaleX=.965f+.035f*reveal.value
+            scaleY=scaleX
+        },contentScale=if(large) ContentScale.Fit else ContentScale.Crop)
+    }
 }
 
 @Composable
@@ -177,7 +184,7 @@ internal fun PictureLibrary(book: Notebook, query: String, selected: Long?, open
         }
         return
     }
-    Column(Modifier.fillMaxSize().padding(horizontal=14.dp)) {
+    Column(Modifier.fillMaxSize().enterPage().padding(horizontal=14.dp)) {
         Row(Modifier.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
             HeaderAction({open(null)}) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,"All folders") }
             Text(album.name,Modifier.weight(1f).padding(horizontal=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis,

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest"><strong>Download APK</strong></a> &nbsp;·&nbsp; Android 12+ &nbsp;·&nbsp; ARM64 &nbsp;·&nbsp; English &nbsp;·&nbsp; v2.5
+  <a href="https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest"><strong>Download APK</strong></a> &nbsp;·&nbsp; Android 12+ &nbsp;·&nbsp; ARM64 &nbsp;·&nbsp; English
 </p>
 
 <p align="center">
@@ -14,9 +14,15 @@
   <img src="docs/images/calendar-dark.png" width="35%" alt="Dark reminder calendar with scrolling time wheels">
 </p>
 
+## About
+
+Sayit is an open-source Android app that appears on your phone as **Quick Notes**. Press both volume buttons to capture an idea without leaving the app you’re using. Whisper transcribes English speech on your device. No account is required.
+
+**Version 2.6** adds a waveform that responds to your voice, smoother transitions between Notes, To-dos and Pictures, and a voice panel that expands from a circle and folds back when dismissed.
+
 ## Quick start
 
-1. Install **Quick-Notes-2.5.apk** from [Releases](https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest) or [build from source](#build-and-install). Open **Quick Notes** on your phone.
+1. Install the latest published APK from [Releases](https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest) or [build from source](#build-and-install) for the newest changes. Open **Quick Notes** on your phone.
 2. Tap the microphone, allow microphone access, and wait for the vibration.
 3. Say **“Take a note, the meeting starts at eight.”** Pause or tap the checkmark to save.
 
