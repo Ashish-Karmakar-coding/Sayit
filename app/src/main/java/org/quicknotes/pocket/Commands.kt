@@ -37,6 +37,23 @@ object Commands {
     private val repeated = Regex("""\b(\w+)(?:[,.!?\s]+\1\b){4,}""", RegexOption.IGNORE_CASE)
     private val destination = Regex("""^(?:add|put)\s+(.+?)\s+(?:to|on)\s+(?:(?:my|the|our|a)\s+)?(?:(?:to[\s-]?do|task)\s+)?list[.?!]*$""", RegexOption.IGNORE_CASE)
     private val negative = Regex("""\b(no|don't|dont|not|never|without|avoid|cancel|stop|how|why|when|where|what is)\b""")
+    const val polite = """(?:(?:please|(?:can|could|would) you)[, ]+\s*){0,2}"""
+    private const val listName = """(?:(?:my|the|our|a) )?(?:(?:to[ -]?do|task) )?list"""
+    private val taskStart = Regex("""(?i)^$polite(?:(?:add|put) (?:this |it )?(?:to|on) $listName|(?:add|make|write|create|start|new) (?:(?:a|my|the) )?(?:new )?(?:task(?: list)?|to[ -]?do(?: list| item)?|list))\b""")
+    private val noteStart = Regex("""(?i)^$polite(?:(?:add|make|write|create|take|new) (?:a )?(?:quick |new )?note|jot down|note down|write down)\b""")
+    private val joiner = Regex("""(?i)^(?:and (?:then )?(?:add|write)|named|called|saying|that says)\b""")
+    private fun content(words: String, start: MatchResult) = words.drop(start.value.length)
+        .trimStart(' ', ':', ',', '-').replaceFirst(joiner, "").trimStart(' ', ':', ',', '-')
+
+    fun taskBody(words: String): String? {
+        taskStart.find(words)?.let {
+            return content(words, it).replaceFirst(Regex("""(?i)^to +"""), "")
+        }
+        val reversed = destination.matchEntire(words.replaceFirst(Regex("(?i)^$polite"), "")) ?: return null
+        return reversed.groupValues[1].trim().takeUnless { it.lowercase() in setOf("this","it") } ?: ""
+    }
+
+    fun explicitCreation(words: String) = noteStart.containsMatchIn(words) || taskBody(words) != null
 
     fun parse(speech: String, pending: Kind? = null): Action {
         val words = speech.trim().trim('“', '”', '"').trim()
@@ -49,6 +66,13 @@ object Commands {
         // Follow-up dictation is literal. Never execute commands inside it.
         if (pending != null) return Action.Save(pending, words)
         if (ws.isEmpty()) return Action.Clarify
+        val note = noteStart.find(words)
+        val dictation = if (note != null) content(words, note).replaceFirst(Regex("""(?i)^that +"""), "")
+            else taskBody(words)
+        if (dictation != null) {
+            val kind = if (note != null) Kind.NOTE else Kind.TASK
+            return if (dictation.any { it.isLetterOrDigit() }) Action.Save(kind,dictation) else Action.Ask(kind)
+        }
         val scores = model.score(buildSet {
             ws.forEach { add("w:$it") }
             ws.zipWithNext().forEach { (a,b) -> add("b:"+a+"_"+b) }
@@ -57,13 +81,6 @@ object Commands {
         val label = scores.indices.maxBy { scores[it] }
         val confidence = 1.0 / scores.sumOf { kotlin.math.exp(it - scores[label]) }
         if (label == 0 || confidence < .63) return Action.Clarify
-        if (label == 2) {
-            // Handle the reversed slot order "put <body> on my list".
-            destination.matchEntire(words)?.let {
-                val body = it.groupValues[1].trim()
-                if (body.lowercase() !in setOf("this","it")) return Action.Save(Kind.TASK,body)
-            }
-        }
         val gap = (1..ws.size).maxBy { i ->
             fun at(j: Int) = ws.getOrNull(j) ?: "#"
             boundary.score(buildSet {

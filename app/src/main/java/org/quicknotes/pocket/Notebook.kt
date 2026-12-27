@@ -15,6 +15,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 open class QuickNotes : Application() {
+    internal val planner by lazy { LocalPlanner(this) }
+    internal open val agent: CommandPlanner get() = planner
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) planner.unload()
+    }
     val notebook by lazy { Notebook(this) }
     open val speech: SpeechInput by lazy { OfflineSpeech(this) }
     open suspend fun screenshot(activity: CaptureActivity): ByteArray =
@@ -150,6 +156,12 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
         writableDatabase.insertOrThrow("albums",null,ContentValues().apply { put("name",name.trim()) })
     }
 
+    internal suspend fun renameAlbum(old: Album, name: String) = change {
+        require(name.isNotBlank() && name.length <= 64)
+        check(writableDatabase.update("albums",ContentValues().apply { put("name",name) },
+            "id=? AND name=?",arrayOf(old.id.toString(),old.name)) == 1)
+    }
+
     suspend fun removeAlbum(id: Long) = change {
         check(writableDatabase.delete("albums","id=? AND NOT EXISTS(SELECT 1 FROM pictures WHERE album=albums.id)",
             arrayOf(id.toString()))==1)
@@ -211,7 +223,8 @@ class Notebook(private val context: Context) : SQLiteOpenHelper(context, "quick-
         }
     }
 
-    suspend fun save(entry: Entry, image: ByteArray? = null, caption: String = ""): Long = change {
+    suspend fun save(entry: Entry, image: ByteArray? = null, caption: String = "", expected: Entry? = null): Long = change {
+        if (expected != null) check(expected.id == entry.id && expected in entries.value)
         require(entry.text.isNotBlank())
         val task = entry.kind == Kind.TASK
         val values = ContentValues().apply {

@@ -1,6 +1,8 @@
 package org.quicknotes.pocket
 
 import android.app.StatusBarManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import android.app.role.RoleManager
 import android.Manifest
 import android.content.pm.PackageManager
@@ -67,6 +69,8 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
             FilledTonalButton({backup=true},Modifier.fillMaxWidth().heightIn(min=48.dp).pressSpring(.97f)) {
                 Text("Google Drive backup & restore")
             }
+            RamCard()
+            if (NativePlanner.available) LocalAgentSettings(app.planner)
             Text("Reminders", fontSize=21.sp, fontWeight=FontWeight.Medium)
             Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(22.dp)).padding(8.dp)) {
                 AlertAccess()
@@ -148,12 +152,55 @@ fun SettingsPage(app: QuickNotes, back: () -> Unit) {
     }
     if (backup) DriveBackup { backup=false }
     if (licenses) {
-        val text = remember { listOf("NOTICE", "LICENSE").joinToString("\n\n") { file ->
+        val text = remember { listOf("NOTICE", "LICENSE", "licenses/llama-cpp.txt").joinToString("\n\n") { file ->
             app.assets.open(file).bufferedReader().use { it.readText() }
         } }
         AlertDialog(onDismissRequest = { licenses = false }, title = { Text("Open-source notices") },
             text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton({ licenses = false }) { Text("Close") } })
+    }
+}
+
+@Composable
+private fun LocalAgentSettings(planner: LocalPlanner) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var installed by remember { mutableStateOf(planner.installed) }
+    var enabled by remember { mutableStateOf(planner.enabled) }
+    var message by remember { mutableStateOf("") }
+    fun perform(operation: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        message = ""
+        scope.launch {
+            try {
+                operation()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = "Check storage and choose the verified Qwen3-1.7B-Q4_K_M.gguf file." }
+            finally {
+                installed = planner.installed
+                enabled = planner.enabled
+                busy = false
+            }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) perform { planner.install(uri) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Offline assistant · Beta", Modifier.weight(1f), fontSize=20.sp, fontWeight=FontWeight.Medium)
+            if (installed) Switch(enabled, { enabled = it; planner.enabled = it }, enabled = !busy)
+        }
+        Text("Qwen3 1.7B · 1.11 GB · Apache 2.0", fontSize=14.sp)
+        Text(if (busy) "Updating model…" else if (installed)
+            "Try “Mark buy milk as done”. Review suggested changes before applying them."
+            else "Import the Unsloth Q4_K_M model to try more voice commands. Basic commands work without it.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.error)
+        TextButton(enabled = !busy, onClick = {
+            if (installed) perform { planner.remove() } else picker.launch(arrayOf("*/*"))
+        }) { Text(if (installed) "Remove model" else "Import model") }
     }
 }
 

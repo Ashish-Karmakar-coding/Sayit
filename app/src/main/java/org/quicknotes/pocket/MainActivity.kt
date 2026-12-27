@@ -365,7 +365,11 @@ private fun EntryCard(entry: Entry, now: Long, modifier: Modifier, edit: () -> U
         .padding(start = if (task) 7.dp else 19.dp, end = 18.dp, top = 12.dp, bottom = 13.dp)) {
         if (task) TaskCheck(entry.done, toggle)
         Column(Modifier.weight(1f).padding(top = 6.dp, start = if (task) 3.dp else 0.dp, bottom = 4.dp)) {
-            Text(remember(entry.text,entry.formatting) { formattedNote(entry.text,entry.formatting) },
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Text(remember(entry.text,entry.formatting,task,context) {
+                val body = formattedNote(entry.text,entry.formatting)
+                if (task) body else body.withWebLinks(webLinks(entry.text),context::openWebLink)
+            },
                 fontFamily = Handwriting, fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 color = ink,
                 textDecoration = if (entry.done) TextDecoration.LineThrough else TextDecoration.None)

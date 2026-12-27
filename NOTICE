@@ -5,6 +5,14 @@ Patrick Hand by Patrick Wagesreiter, copyright 2010-2012, is bundled under
 the SIL Open Font License 1.1. See app/src/main/assets/licenses/patrick_hand_license.txt.
 https://github.com/google/fonts/tree/main/ofl/patrickhand
 
+Optional ARM64 assistant builds include llama.cpp (ggml authors, MIT).
+The license is included at assets/licenses/llama-cpp.txt.
+https://github.com/ggml-org/llama.cpp/tree/a7a98e0fffed794396b3fbad4dcdbbc184963645
+
+Optional external Qwen3-1.7B model by Qwen Team, Apache License 2.0.
+The Unsloth Q4_K_M quantization is imported separately.
+https://huggingface.co/unsloth/Qwen3-1.7B-GGUF
+
 Includes these open source components under Apache License 2.0
 
 sherpa-onnx 1.12.39 by the sherpa-onnx contributors

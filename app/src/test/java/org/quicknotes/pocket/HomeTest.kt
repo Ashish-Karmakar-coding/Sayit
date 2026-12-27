@@ -20,6 +20,30 @@ import java.io.File
 @Config(sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeTest {
+    @Test fun linksPreserveNoteTextAndOpenWebAddresses() {
+        val url = "https://example.com/docs?a=1&b=2#part"
+        val body = "$url. More text"
+        org.junit.Assert.assertEquals(listOf(url,"https://www.example.org"),
+            webLinks("$body www.example.org user@example.com").map { it.url })
+        ui.onNodeWithContentDescription("New note").performClick()
+        val field = ui.onNodeWithTag("entry-text")
+        field.performTextInput(body)
+        field.performTouchInput { click(androidx.compose.ui.geometry.Offset(24.dp.toPx(),28.dp.toPx())) }
+        fun assertBrowser() {
+            val intent = org.robolectric.Shadows.shadowOf(ui.activity).nextStartedActivity
+            org.junit.Assert.assertEquals(android.content.Intent.ACTION_VIEW,intent?.action)
+            org.junit.Assert.assertEquals(url,intent.dataString)
+        }
+        assertBrowser()
+        field.assertTextEquals(body)
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText(body,useUnmergedTree=true).performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(18.dp.toPx(),13.dp.toPx()))
+        }
+        assertBrowser()
+    }
+
     @Test fun volumePairStartsCaptureFromForeground() {
         val up = android.view.KeyEvent.KEYCODE_VOLUME_UP
         val down = android.view.KeyEvent.KEYCODE_VOLUME_DOWN
@@ -106,9 +130,39 @@ class HomeTest {
         }
     }
 
+    @org.robolectric.annotation.Implements(android.os.Debug::class)
+    class MemorySample {
+        companion object {
+            @JvmStatic @org.robolectric.annotation.Implementation
+            fun getPss(): Long = 250_000L
+        }
+    }
+
+    @Config(shadows = [MemorySample::class])
+    @Test fun ramAppearsInSettings() {
+        val manager = ui.activity.getSystemService(android.app.ActivityManager::class.java)
+        org.robolectric.Shadows.shadowOf(manager).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply {
+            totalMem = 8_000_000_000L
+            availMem = 2_000_000_000L
+        })
+        ui.onNodeWithContentDescription("Settings and shortcuts").performClick()
+        ui.onNodeWithText("RAM").assertIsDisplayed()
+        ui.onNodeWithText("Sayit usage").assertIsDisplayed()
+        ui.onNodeWithText("Other apps & Android").assertIsDisplayed()
+        ui.onNodeWithText("Available on phone").assertIsDisplayed()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("75% used on phone").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("75% used on phone").assertIsDisplayed()
+        ui.onNodeWithText("256 MB").assertIsDisplayed()
+        ui.onNodeWithText("5.74 GB").assertIsDisplayed()
+        ui.onNodeWithText("2.00 GB").assertIsDisplayed()
+        screen("ram-settings")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("RAM").assertDoesNotExist()
+    }
+
     @Test fun shortcutSetupShowsBothChoices() {
         ui.onNodeWithContentDescription("Settings and shortcuts").performClick()
-        ui.onNodeWithText("Hold the power button").assertIsDisplayed()
+        ui.onNodeWithText("Hold the power button").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Open accessibility").assertIsDisplayed()
     }
 

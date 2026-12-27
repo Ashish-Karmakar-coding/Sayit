@@ -19,7 +19,6 @@ enum class SpeechStage { READY, HEARING, DECODING }
 
 interface SpeechInput {
     val level: Float get() = 0f
-    suspend fun prepare()
     suspend fun listen(finish: AtomicBoolean, dictation: Boolean, update: (SpeechStage) -> Unit): String
 }
 
@@ -37,22 +36,20 @@ internal fun meterLevel(frame:FloatArray, previous:Float):Float {
     return previous+(target-previous)*(if(target>previous) .62f else .19f)
 }
 
-/** One Whisper session per process. The detector and audio belong to a single turn. */
+/** Each spoken turn owns its decoder. Silence never loads Whisper. */
 class OfflineSpeech(private val context: Context) : SpeechInput {
     @Volatile override var level=0f
         private set
     private val microphone = Mutex()
-    private val model by lazy {
+    private fun openRecognizer(): OfflineRecognizer {
         val whisper = OfflineWhisperModelConfig(
             encoder = "base.en-encoder.int8.onnx",
             decoder = "base.en-decoder.int8.onnx",
             language = "en", task = "transcribe", tailPaddings = -1
         )
         val config = OfflineModelConfig(whisper = whisper, tokens = "base.en-tokens.txt", numThreads = 3)
-        OfflineRecognizer(context.assets, OfflineRecognizerConfig(modelConfig = config))
+        return OfflineRecognizer(context.assets, OfflineRecognizerConfig(modelConfig = config))
     }
-
-    override suspend fun prepare() = withContext(Dispatchers.IO) { model; Unit }
 
     override suspend fun listen(
         finish: AtomicBoolean, dictation: Boolean, update: (SpeechStage) -> Unit
@@ -113,32 +110,38 @@ class OfflineSpeech(private val context: Context) : SpeechInput {
             if (!hearing) return@withLock ""
             ensureActive()
             update(SpeechStage.DECODING)
-            val text = mutableListOf<String>()
-            var start = firstSpeech
-            while (start < count) {
-                ensureActive()
-                // Whisper has a 30 second window. Prefer a quiet frame when splitting long notes.
-                val end = if (count - start <= 27 * RATE) count else {
-                    (start + 20 * RATE..start + 25 * RATE step FRAME).minBy { index ->
-                        var energy = 0f
-                        for (j in index until index + FRAME) energy += abs(audio[j])
-                        energy
-                    } + FRAME / 2
+            val model = openRecognizer()
+            try {
+                val text = mutableListOf<String>()
+                var start = firstSpeech
+                while (start < count) {
+                    ensureActive()
+                    // Whisper has a 30 second window. Prefer a quiet frame when splitting long notes.
+                    val end = if (count - start <= 27 * RATE) count else {
+                        (start + 20 * RATE..start + 25 * RATE step FRAME).minBy { index ->
+                            var energy = 0f
+                            for (j in index until index + FRAME) energy += abs(audio[j])
+                            energy
+                        } + FRAME / 2
+                    }
+                    val clip = audio.copyOfRange(start, end)
+                    val gain = (.85f / clip.maxOf { abs(it) }).coerceAtMost(8f)
+                    for (i in clip.indices) clip[i] *= gain
+                    val stream = model.createStream()
+                    try {
+                        stream.acceptWaveform(clip, RATE)
+                        model.decode(stream)
+                        text += model.getResult(stream).text.trim()
+                    } finally {
+                        stream.release()
+                    }
+                    start = end
                 }
-                val clip = audio.copyOfRange(start, end)
-                val gain = (.85f / clip.maxOf { abs(it) }).coerceAtMost(8f)
-                for (i in clip.indices) clip[i] *= gain
-                val stream = model.createStream()
-                try {
-                    stream.acceptWaveform(clip, RATE)
-                    model.decode(stream)
-                    text += model.getResult(stream).text.trim()
-                } finally {
-                    stream.release()
-                }
-                start = end
+                text.joinToString(" ").trim()
+            } finally {
+                // Free native weights after every turn, even on cancellation or decode failure.
+                model.release()
             }
-            text.joinToString(" ").trim()
         }
     }
 }

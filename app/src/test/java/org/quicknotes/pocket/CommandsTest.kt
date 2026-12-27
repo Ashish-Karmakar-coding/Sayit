@@ -9,7 +9,7 @@ class CommandsTest {
             "Take a screen shot and then create a new folder called Road Trips and save it there.",
             "Screenshot this and make a folder named Road Trips",
             "Please, take a screenshot of this screen and save it in a new folder called Road Trips!")) {
-            assertEquals(phrase,PictureRequest("Road Trips",create=true),pictureRequest(phrase))
+            assertEquals(phrase,PictureRequest("Road Trips"),pictureRequest(phrase))
         }
         for (phrase in listOf("Grab a screenshot and store it in my Road Trips folder",
             "Save this screenshot to the folder named Road Trips","Take a screenshot of this, save it to folder Road Trips.")) {
@@ -20,6 +20,34 @@ class CommandsTest {
         assertEquals(null,pictureRequest("Don't take a screenshot and make a folder called Work"))
         assertEquals(null,pictureRequest("Write a note take a screenshot and make a folder called Work"))
     }
+    @Test fun taskAndNotePhrasesSaveOnlyDictation() {
+        for (prefix in listOf("Make a to-do list and add","Make a to do list, and add","Add a task","Write a task")) {
+            val phrase="$prefix call Alex"
+            assertEquals(phrase,Action.Save(Kind.TASK,"call Alex"),Commands.parse(phrase))
+        }
+        for (prefix in listOf("Make a note","Write a note","Create a note and write")) {
+            val phrase="$prefix call Alex"
+            assertEquals(phrase,Action.Save(Kind.NOTE,"call Alex"),Commands.parse(phrase))
+        }
+        assertEquals(Action.Ask(Kind.TASK),Commands.parse("Make a to-do list and add"))
+        assertEquals(Action.Ask(Kind.NOTE),Commands.parse("Create a note and write"))
+    }
+
+    @Test fun moreTaskAndNoteForms() {
+        for (phrase in listOf("Can you please add a new task to call Alex", "Put call Alex on my task list",
+            "Add to my list, call Alex", "Create a to-do item called call Alex", "Start a task list and add call Alex",
+            "Please, write a todo list and add call Alex", "New task: call Alex")) {
+            assertEquals(phrase, Action.Save(Kind.TASK,"call Alex"),Commands.parse(phrase))
+        }
+        for (prefix in listOf("Please jot down", "Write down", "Note down", "Take a quick note that",
+            "Could you add a note saying", "Create a note and write", "New note:")) {
+            val body = "remind me to call Alex at eight fifty PM"
+            val phrase = "$prefix $body"
+            assertEquals(phrase,Action.Save(Kind.NOTE,body),Commands.parse(phrase))
+            assertEquals(phrase,null,SpokenTime.parse(phrase))
+        }
+    }
+
     @Test fun shortCommandsAndRecognitionErrors() {
         for (phrase in listOf("Add a note.", "And note.", "At a note!", "Taken note", "please, add a note.")) {
             assertEquals(phrase, Action.Ask(Kind.NOTE), Commands.parse(phrase))

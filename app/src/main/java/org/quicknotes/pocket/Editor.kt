@@ -89,12 +89,19 @@ fun Editor(original: Entry, saving: Boolean, onBack: () -> Unit, onSave: (Entry)
                 }
                 item {
                     val marks = if(kind==Kind.NOTE) styles.marks else ""
+                    val links = remember(text,kind) { if (kind == Kind.NOTE) webLinks(text) else emptyList() }
+                    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                     BasicTextField(field, { next ->
                         styles = styles.edit(field,next)
                         field = next
-                    }, Modifier.testTag("entry-text").fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus),
-                        visualTransformation = remember(marks) {
-                            VisualTransformation { TransformedText(formattedNote(it.text,marks),OffsetMapping.Identity) }
+                    }, Modifier.testTag("entry-text").fillMaxWidth().heightIn(min = 94.dp).padding(vertical=12.dp).focusRequester(focus)
+                        .editableLinks(links,{ layout },bookContext::openWebLink),
+                        onTextLayout = { layout = it },
+                        visualTransformation = remember(marks,kind) {
+                            VisualTransformation {
+                                val body = formattedNote(it.text,marks)
+                                TransformedText(if (kind==Kind.NOTE) body.withWebLinks(webLinks(it.text)) else body,OffsetMapping.Identity)
+                            }
                         },
                         enabled = !saving, cursorBrush = SolidColor(colors.primary),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground,

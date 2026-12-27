@@ -1,0 +1,12 @@
+Mark pay electricity bill as done|complete|pay electricity bill|
+I have finished reading chapter three|complete|reading chapter three|
+Reopen my task buy bread|reopen|buy bread|
+Reschedule the reminder for visit Grandma to Monday at 6 PM|reschedule|visit Grandma|Monday at 6 PM
+Make an album called Wildlife|folder||Wildlife
+Rename the folder Budget to Accounts|rename_folder|Budget|Accounts
+Append bring passport to the note Packing|append|Packing|bring passport
+Search my notes for tuition fees|search||tuition fees
+I need a note saying the bus leaves early|note||the bus leaves early
+Add collect dry cleaning to my to do list|task||collect dry cleaning
+Never mark lunch as done|clarify||
+Erase my study folder|clarify||

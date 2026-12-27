@@ -1,0 +1,24 @@
+I finished paying rent|complete|paying rent|
+Mark buy groceries as done|complete|buy groceries|
+Please tick off call Mom|complete|call Mom|
+Put wash car back on my pending list|reopen|wash car|
+Mark send invoice as unfinished|reopen|send invoice|
+Move my reminder for call Alex to tomorrow at 9 AM|reschedule|call Alex|tomorrow at 9 AM
+Change the reminder for pay rent to Friday at noon|reschedule|pay rent|Friday at noon
+Make a picture folder named Road Trips|folder||Road Trips
+I need a new photo album called College|folder||College
+Rename the folder Ideas to Inspiration|rename_folder|Ideas|Inspiration
+Change the name of the Travel folder to Summer|rename_folder|Travel|Summer
+Append buy printer ink to my note Office|append|Office|buy printer ink
+Add the text pack sunscreen to the note Beach|append|Beach|pack sunscreen
+Find my notes about Android|search||Android
+Look up electricity bill|search||electricity bill
+Write down the meeting starts at noon|note||the meeting starts at noon
+I need to remember to collect the parcel|task||collect the parcel
+Put water the plants on my list|task||water the plants
+Make a note that the door code changed|note||the door code changed
+Don't complete the task buy milk|clarify||
+Delete everything|clarify||
+What's the weather today|clarify||
+Do that again|clarify||
+Create a folder Work and mark shopping done|clarify||

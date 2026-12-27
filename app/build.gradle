@@ -14,8 +14,8 @@ android {
         applicationId = 'org.quicknotes.pocket'
         minSdk = 31
         targetSdk = 36
-        versionCode = 31
-        versionName = '2.9.5'
+        versionCode = 40
+        versionName = '3.0.0-alpha5'
         ndk {
             if (project.hasProperty('arm64Only')) abiFilters 'arm64-v8a'
             else abiFilters 'arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'
@@ -35,6 +35,13 @@ android {
         }
     }
     testOptions { unitTests.includeAndroidResources = true }
+    if (project.hasProperty('localAgent')) {
+        def nativeDir = rootProject.file('.work/agent-libs')
+        if (!new File(nativeDir, 'arm64-v8a/libsayit.so').exists()) {
+            throw new GradleException("Run native/build.ps1 before building with -PlocalAgent")
+        }
+        sourceSets.main.jniLibs.srcDir(nativeDir)
+    }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/offlineAssets').get().asFile)
 }
 

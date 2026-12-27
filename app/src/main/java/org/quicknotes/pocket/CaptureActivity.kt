@@ -18,17 +18,19 @@ import android.view.WindowInsets
 import kotlin.math.roundToInt
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
-enum class Phase { CONSENT, PREPARING, PROMPT, LISTENING, DECODING, SAVING, SAVED, ERROR }
+enum class Phase { REVIEW, CONSENT, PREPARING, PROMPT, LISTENING, DECODING, SAVING, SAVED, ERROR }
 data class CaptureState(
     val phase: Phase = Phase.PREPARING,
     val title: String = "Getting ready…",
     val detail: String = "",
-    val showQuestion: Boolean = false,
+    val showMessage: Boolean = phase == Phase.REVIEW || phase == Phase.CONSENT || phase == Phase.ERROR || phase == Phase.SAVED,
     val hearing: Boolean = false
 )
 
@@ -38,6 +40,7 @@ class CaptureActivity : ComponentActivity() {
     private var state by mutableStateOf(CaptureState())
     private var conversation: Job? = null
     private val stopTurn = AtomicBoolean()
+    private val approved = CompletableDeferred<Unit>()
     private val allowScreenshot = CompletableDeferred<Unit>()
     private var started = false
     private var capturing = false
@@ -60,16 +63,23 @@ class CaptureActivity : ComponentActivity() {
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val available = metrics.bounds.width() - insets.left - insets.right - dp(24)
         window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        window.setLayout(available.coerceIn(1, dp(560)), WindowManager.LayoutParams.WRAP_CONTENT)
+        // Keep one surface for the whole conversation. Resizing a bottom-gravity
+        // floating window for each prompt can animate the entire surface again.
+        val availableHeight = metrics.bounds.height() - insets.top - insets.bottom - dp(24)
         window.attributes = window.attributes.apply { y = dp(12) }
         window.setBackgroundDrawable(android.graphics.Color.TRANSPARENT.toDrawable())
         window.setBackgroundBlurRadius(0)
+        // The outline casts the island shadow only. Hardware clipping to it hides
+        // every pixel of the message above the island on floating windows.
+        window.decorView.clipToOutline = false
         window.decorView.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
-                val bounds = islandBounds(androidx.compose.ui.geometry.Size(view.width.toFloat(), view.height.toFloat()),
+                val height = minOf(view.height, dp(98))
+                val top = view.height - height
+                val bounds = islandBounds(androidx.compose.ui.geometry.Size(view.width.toFloat(), height.toFloat()),
                     resources.displayMetrics.density, spread, pop)
-                outline.setRoundRect(bounds.left.roundToInt(), bounds.top.roundToInt(),
-                    bounds.right.roundToInt(), bounds.bottom.roundToInt(), bounds.topLeftCornerRadius.x)
+                outline.setRoundRect(bounds.left.roundToInt(), top + bounds.top.roundToInt(),
+                    bounds.right.roundToInt(), top + bounds.bottom.roundToInt(), bounds.topLeftCornerRadius.x)
                 // Smoothstep keeps the shadow soft at both ends of the motion.
                 outline.alpha = if (capturing) 0f else .42f * spread * spread * (3f - 2f * spread)
             }
@@ -81,18 +91,30 @@ class CaptureActivity : ComponentActivity() {
         setContent {
             NotesTheme {
                 BackHandler { leave() }
-                CaptureScreen(state, closing = closing, onDismissed = { finish() }, level = { app.speech.level },
+                CaptureScreen(state, modifier = Modifier.fillMaxHeight(), closing = closing, onDismissed = { finish() }, level = { app.speech.level },
                     onMotion = { scale, width ->
                         pop = scale.coerceAtLeast(0f)
                         spread = width
                         window.decorView.invalidateOutline()
                     }, cancel = ::leave, done = {
                     if (!closing) {
-                        if (state.phase == Phase.CONSENT) allowScreenshot.complete(Unit) else stopTurn.set(true)
+                        when (state.phase) {
+                            Phase.CONSENT -> allowScreenshot.complete(Unit)
+                            Phase.REVIEW -> approved.complete(Unit)
+                            else -> stopTurn.set(true)
+                        }
                     }
                 })
             }
         }
+        // Installing the floating decor resets layout parameters to WRAP_CONTENT.
+        window.setLayout(available.coerceIn(1, dp(560)), availableHeight.coerceIn(1, dp(400)))
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Android applies the floating window theme when attaching the decor.
+        window.decorView.clipToOutline = false
     }
 
     override fun onPostResume() {
@@ -112,7 +134,6 @@ class CaptureActivity : ComponentActivity() {
     private fun startConversation() {
         conversation = lifecycleScope.launch {
             try {
-                app.speech.prepare()
                 var pending: Kind? = null
                 val book = app.notebook
                 book.load()
@@ -121,24 +142,27 @@ class CaptureActivity : ComponentActivity() {
                 var label: String? = null
                 var retries = 0
                 while (isActive) {
-                    val question = if (plan != null) "What time? Say a time with AM or PM." else when (pending) {
+                    val askingTime = plan != null && pending == null
+                    val question = if (askingTime) "What time? Say a time with AM or PM." else when (pending) {
                         Kind.NOTE -> "What should I write down?"
                         Kind.TASK -> "What should I add?"
                         null -> if (retries == 0) "I’m listening" else "Note or task?"
                     }
-                    val prompt = if (plan!=null) null else when (pending) {
+                    val prompt = if (askingTime) null else when (pending) {
                         Kind.NOTE -> R.raw.note
                         Kind.TASK -> R.raw.task
                         null -> if (retries == 0) null else R.raw.choice
                     }
-                    state = CaptureState(Phase.PROMPT, question, showQuestion = prompt != null || plan != null)
+                    val turn = CaptureState(Phase.PROMPT, question,
+                        showMessage = askingTime || pending != null || retries > 0)
+                    state = turn
                     if (prompt != null) play(prompt)
                     stopTurn.set(false)
                     val text = app.speech.listen(stopTurn, pending != null) { stage ->
                         runOnUiThread {
                             if (isActive) when (stage) {
                                 SpeechStage.READY -> {
-                                    state = CaptureState(Phase.LISTENING, question, showQuestion = prompt != null || plan != null)
+                                    state = turn.copy(phase = Phase.LISTENING)
                                     buzz(45)
                                 }
                                 SpeechStage.HEARING -> state = state.copy(hearing = true)
@@ -157,12 +181,23 @@ class CaptureActivity : ComponentActivity() {
                     val command = if (label==null) text else text.take(categoryMatch?.range?.first ?: text.length)
                     var action = withContext(Dispatchers.Default) { Commands.parse(command, pending) }
                     val collection = if (picture==null && pending == null && plan == null) collectionPlan(command) else null
+                    // Route only fresh turns. Follow-up dictation and screenshot consent stay local.
+                    if (action != Action.Cancel && pending == null && plan == null && picture == null &&
+                        collection == null && app.agent.enabled && command.isNotBlank() &&
+                        !Commands.explicitCreation(command) && SpokenTime.parse(command) == null &&
+                        action !is Action.Screenshot && AgentHarness.candidate(command,action)) {
+                        runPlanner(command,book)
+                        return@launch
+                    }
                     var photoFolder: Album? = null
                     if (collection != null && !collection.shot && locked) {
                         problem("Unlock to edit collections","Try again after unlocking."); return@launch
                     }
-                    if (action != Action.Cancel && pending == null) {
-                        plan = SpokenTime.parse(command,plan)
+                    val taskReminder = if (pending == Kind.TASK && plan == null && action is Action.Save)
+                        SpokenTime.parse("add a task $text") else null
+                    if (action != Action.Cancel && (pending == null || taskReminder != null)) {
+                        pending = null
+                        plan = taskReminder ?: SpokenTime.parse(command,plan)
                         val reminder = plan
                         if (reminder != null) {
                             if (reminder.due <= System.currentTimeMillis()) {
@@ -171,7 +206,8 @@ class CaptureActivity : ComponentActivity() {
                                 }
                                 continue
                             }
-                            action = Action.Save(Kind.TASK, reminder.body)
+                            action = if (reminder.body.isBlank()) Action.Ask(Kind.TASK)
+                                else Action.Save(Kind.TASK, reminder.body)
                         } else if (picture!=null) {
                             if (locked) { problem("Unlock to capture","Please unlock your phone."); return@launch }
                             if (!picture.current && (picture.name.isBlank() || picture.name.length>64)) {
@@ -179,15 +215,16 @@ class CaptureActivity : ComponentActivity() {
                             }
                             photoFolder=if(picture.current) book.recentFolder() else
                                 book.folders.value.singleOrNull { it.name.equals(picture.name,true) }
-                            if(photoFolder==null && !picture.create) {
-                                if(picture.current) problem("No recent folder","Open a folder in Pictures or say its name.")
-                                else problem("Folder not found","Say “Take a screenshot and create a folder named …”")
+                            if(photoFolder==null && picture.current) {
+                                problem("No recent folder","Open a folder in Pictures or say its name.")
                                 return@launch
                             }
                             action=Action.Screenshot("")
                         } else if (collection != null) {
                             if (collection.finish) { book.activate(0); buzz(100); break }
-                            if (collection.create) {
+                            if (collection.freshNote) {
+                                action = Action.Screenshot(collection.body)
+                            } else if (collection.create) {
                                 if (book.entries.value.any { it.kind == Kind.NOTE && it.text.substringBefore('\n').equals(collection.name,true) }) {
                                     problem("Note already exists","Say switch to note followed by its name."); return@launch
                                 }
@@ -229,10 +266,10 @@ class CaptureActivity : ComponentActivity() {
                         android.util.Log.i("QuickNotesFrame", "Frame encoded")
                         if (picture != null) {
                             state = CaptureState(Phase.SAVING, "Saving…")
-                            val savedTo=book.saveScreenshot(photoFolder,picture.name.takeIf { picture.create },image)
+                            val savedTo=book.saveScreenshot(photoFolder,picture.name.takeUnless { picture.current },image)
                             buzz(100)
-                            state = CaptureState(Phase.SAVED,"Saved to $savedTo",showQuestion=true)
-                            delay(950)
+                            state = CaptureState(Phase.SAVED,"Saved to $savedTo")
+                            delay(2000)
                             break
                         }
                         if (collection == null) destination = book.active()?.id
@@ -241,8 +278,9 @@ class CaptureActivity : ComponentActivity() {
                     when (action) {
                         is Action.Screenshot -> error("Screenshot already handled")
                         Action.Cancel -> {
-                            state = CaptureState(Phase.PROMPT, "Cancelled")
+                            state = CaptureState(Phase.PROMPT, "Cancelled", showMessage = true)
                             play(R.raw.cancelled)
+                            delay(1000)
                             break
                         }
                         Action.Clarify -> {
@@ -250,7 +288,7 @@ class CaptureActivity : ComponentActivity() {
                                 state = CaptureState(Phase.ERROR, "Didn’t catch that",
                                     if (text.isBlank()) "No speech detected. Check microphone access." else "Try again with a note or task.")
                                 play(R.raw.nothing)
-                                delay(1200)
+                                delay(3000)
                                 break
                             }
                         }
@@ -280,9 +318,9 @@ class CaptureActivity : ComponentActivity() {
                             buzz(100)
                             play(if (note) R.raw.saved_note else R.raw.saved_task)
                             if (reminder != null && !locked) {
-                                state = CaptureState(Phase.SAVED, reminderLabel(reminder.due), showQuestion=true)
-                                delay(1500)
-                            } else delay(550)
+                                state = CaptureState(Phase.SAVED, reminderLabel(reminder.due))
+                                delay(2200)
+                            } else delay(1500)
                             break
                         }
                     }
@@ -301,6 +339,40 @@ class CaptureActivity : ComponentActivity() {
                 else problem("Couldn’t listen", "Check microphone access and storage. Close other recording apps and try again.")
             }
         }
+    }
+
+    private suspend fun runPlanner(command: String, book: Notebook) {
+        if (locked) return problem("Unlock to continue","Existing items stay private while locked.")
+        if (!AgentHarness.supported(command)) return problem("No changes made","Try a single request.")
+        setShowWhenLocked(false)
+        state = CaptureState(Phase.DECODING,"Checking request…",showMessage=true)
+        val request = app.agent.predict(command)
+            ?: return problem("No changes made","Try one clear request with the exact item name.")
+        currentCoroutineContext().ensureActive()
+        if (locked) return leave()
+        if (request.tool == Tool.SEARCH) {
+            val matches = book.entries.value.filter { entry ->
+                entry.text.contains(request.value,true) || entry.parts.any { it.caption.contains(request.value,true) }
+            }
+            val summary = matches.take(3).joinToString("\n") { it.text.substringBefore('\n').take(60) }
+            state = CaptureState(Phase.SAVED,summary.ifBlank { "No matches" })
+            delay(4000)
+        } else {
+            val preview = AgentHarness.preview(book,request)
+                ?: return problem("No changes made","Check the item name and time. Use a unique name.")
+            if (request.tool == Tool.RESCHEDULE && !Alerts.enabled(app))
+                return problem("Notifications are off","Enable notifications before rescheduling.")
+            state = CaptureState(Phase.REVIEW,"Review change",preview.description)
+            if (withTimeoutOrNull(30_000) { approved.await() } == null || locked || !app.agent.enabled)
+                return leave()
+            currentCoroutineContext().ensureActive()
+            state = CaptureState(Phase.SAVING,"Saving…")
+            preview.apply()
+            state = CaptureState(Phase.SAVED,"Change saved")
+            buzz(100)
+            delay(1500)
+        }
+        dismissPanel()
     }
 
     private suspend fun captureBehindPanel(): ByteArray {

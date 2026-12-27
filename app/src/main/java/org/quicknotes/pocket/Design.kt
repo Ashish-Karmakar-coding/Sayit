@@ -1,7 +1,7 @@
 package org.quicknotes.pocket
 
 import androidx.compose.animation.core.*
-import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.input.pointer.*
@@ -72,7 +72,7 @@ private fun Glass(modifier: Modifier, content: @Composable BoxScope.() -> Unit) 
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(42.dp)
     // Motion changes only geometry. Keep the same material even without compositor blur.
-    val tint = if (dark) Color(0xFF202020) else Color.White
+    val tint = if (dark) Color(0xFF161719) else Snow
     Box(modifier.clip(shape).background(tint.copy(alpha = .72f)), content = content)
 }
 
@@ -115,8 +115,8 @@ internal fun DashboardAdd(kind: Kind?, create: () -> Unit) {
 
 @Composable
 private fun Orb(diameter: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.size(diameter).padding(5.dp)
-        .shadow(4.dp, CircleShape)
+    Box(modifier.size(diameter).padding(7.dp)
+        .shadow(3.dp, CircleShape)
         .background(MaterialTheme.colorScheme.primary, CircleShape),
         contentAlignment = Alignment.Center) { content() }
 }
@@ -285,20 +285,24 @@ private fun Modifier.islandControl(side: Float, spread: FloatState): Modifier {
     }
 }
 
-// Smoothstep gives zero velocity at each join, including the rebound.
+// Quintic easing stops both velocity and acceleration at the joins. Evaluate
+// the second half by symmetry to avoid floating point jitter near the endpoint.
 internal fun motionStep(time:Float, start:Float, end:Float):Float {
     val u=((time-start)/(end-start)).coerceIn(0f,1f)
-    return u*u*(3f-2f*u)
+    val x = minOf(u,1f-u)
+    val amount = x*x*x*(10f+x*(-15f+6f*x))
+    return if (u <= .5f) amount else 1f-amount
 }
 
 internal fun islandSpread(ms:Float):Float = when {
-    ms < 424f -> motionStep(ms,158f,424f)
-    ms < 552f -> 1f-.066f*motionStep(ms,424f,552f)
-    else -> .934f+.066f*motionStep(ms,552f,735f)
+    ms < 452f -> motionStep(ms,134f,452f)
+    ms < 572f -> 1f-.058f*motionStep(ms,452f,572f)
+    else -> .942f+.058f*motionStep(ms,572f,726f)
 }
 
 @Composable
 fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
+                  modifier: Modifier = Modifier,
                   level: () -> Float = { 0f },
                   onExpanded: () -> Unit = {},
                   closing: Boolean = false, onDismissed: () -> Unit = {},
@@ -306,9 +310,10 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
     val dark = isSystemInDarkTheme()
     val foreground = if (dark) Color.White else Ink
     val listening = state.phase == Phase.LISTENING
-    val consent = state.phase == Phase.CONSENT
+    val review = state.phase == Phase.REVIEW
+    val consent = state.phase == Phase.CONSENT || review
     val error = state.phase == Phase.ERROR
-    val busy = state.phase in listOf(Phase.PREPARING, Phase.DECODING, Phase.SAVING)
+    val busy = state.phase == Phase.PREPARING || state.phase == Phase.DECODING || state.phase == Phase.SAVING
     val saved = state.phase == Phase.SAVED
     val entrance = remember { mutableFloatStateOf(0f) }
     val spread = remember { mutableFloatStateOf(0f) }
@@ -320,19 +325,19 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
     LaunchedEffect(closing) {
         val initialPop = entrance.floatValue
         val initialWidth = spread.floatValue
-        val fold = 296f * initialWidth
+        val fold = 322f * initialWidth
         val duration = if (closing) (fold + 218f * initialPop).roundToInt().coerceAtLeast(1) else 735
         animate(0f, duration.toFloat(), animationSpec = tween(duration, easing = LinearEasing)) { ms, _ ->
             if (closing) {
                 spread.floatValue = initialWidth * (1f - motionStep(ms, 0f, fold.coerceAtLeast(1f)))
-                val lift = .048f * initialWidth * motionStep(ms, fold * .68f, fold + 22f)
+                val lift = .032f * initialWidth * motionStep(ms, fold * .68f, fold + 22f)
                 entrance.floatValue = initialPop * (1f + lift) *
                     (1f - motionStep(ms, fold + 22f * initialPop, duration.toFloat()))
             } else {
                 entrance.floatValue = when {
-                    ms < 172f -> 1.095f * LinearOutSlowInEasing.transform(ms / 172f)
-                    ms < 314f -> 1.095f - .115f * motionStep(ms,172f,314f)
-                    else -> .98f + .02f * motionStep(ms,314f,416f)
+                    ms < 182f -> 1.068f * motionStep(ms,0f,182f)
+                    ms < 326f -> 1.068f - .081f * motionStep(ms,182f,326f)
+                    else -> .987f + .013f * motionStep(ms,326f,448f)
                 }
                 spread.floatValue = islandSpread(ms)
             }
@@ -341,24 +346,47 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
         if (closing) dismissed() else expanded()
     }
     val opening by remember { derivedStateOf { spread.floatValue < .60f } }
-    val pulse by animateFloatAsState(when {
-        saved -> 1.12f
-        state.hearing && listening -> 1.08f
-        busy -> .84f
-        else -> 1f
-    }, spring(.62f, 335f), label = "mic response")
-    val resize = if (consent || error) Modifier else Modifier.animateContentSize(spring(.87f, 460f))
-    Glass(Modifier.widthIn(max = 560.dp).fillMaxWidth().islandReveal(entrance, spread).then(resize)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(78.dp), contentAlignment = Alignment.Center) {
-                if (listening || busy || state.phase == Phase.PROMPT) {
-                    ListeningWave(state.hearing, spread, level)
+    // Leave the microphone and glass at rest between turns. The waveform and
+    // crossfading glyph already communicate speech, transcription and success.
+    Column(modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.Bottom,
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        // Reserve the island first. Only the message scrolls in a short window.
+        if (state.showMessage) {
+            val rise = remember { Animatable(0f) }
+            LaunchedEffect(rise) { rise.animateTo(1f, spring(.88f, 315f)) }
+            Column(Modifier.weight(1f, fill = false).padding(horizontal = 8.dp, vertical = 8.dp)
+                .testTag("voice-message").graphicsLayer {
+                    translationY = (1f - rise.value) * 6.dp.toPx()
+                    alpha = (.65f + .35f * rise.value).coerceAtMost(1f) *
+                        (if (closing) spread.floatValue.coerceIn(0f, 1f) else 1f)
                 }
-                Orb(66.dp, Modifier.graphicsLayer {
-                    scaleX = 1f + (pulse - 1f) * spread.floatValue
-                    scaleY = scaleX
-                }.semantics {
+                .clip(RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp))
+                .background(if (dark) Color(0xFF252525) else Snow)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (consent || error) {
+                    Text(state.title, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
+                        color = foreground, textAlign = TextAlign.Center)
+                    Text(state.detail, Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                        fontSize = 15.sp, color = foreground, textAlign = TextAlign.Center)
+                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(cancel, Modifier.weight(1f).pressSpring().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = foreground.copy(alpha = .09f), contentColor = foreground),
+                            contentPadding = PaddingValues(8.dp)) { Text(if (error) "Close" else "Cancel") }
+                        if (consent) Button(done, Modifier.weight(1.6f).pressSpring().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = if (dark) Ink else Snow),
+                            contentPadding = PaddingValues(8.dp)) { Text(if (review) "Apply" else "Allow & capture") }
+                    }
+                } else {
+                    Text(state.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
+                        color = foreground, textAlign = TextAlign.Center)
+                }
+            }
+        }
+        Glass(Modifier.fillMaxWidth().testTag("voice-island").islandReveal(entrance, spread)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).height(78.dp), contentAlignment = Alignment.Center) {
+                VoiceSignal(state.hearing && listening, busy, listening || busy || state.phase == Phase.PROMPT, spread, level)
+                Orb(66.dp, Modifier.semantics {
                     contentDescription = state.title.ifBlank { "Listening" }
                     liveRegion = LiveRegionMode.Polite
                 }) {
@@ -367,7 +395,7 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
                         busy && !opening -> Phase.DECODING
                         else -> Phase.LISTENING
                     }
-                    Crossfade(glyph, animationSpec = tween(150), label = "Mic status") { status ->
+                    Crossfade(glyph, animationSpec = tween(190), label = "Mic status") { status ->
                         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                             when (status) {
                                 Phase.SAVED -> Icon(Icons.Outlined.Check, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onPrimary)
@@ -380,68 +408,93 @@ fun CaptureScreen(state: CaptureState, cancel: () -> Unit, done: () -> Unit,
                 if (!opening && !consent && !error && !saved && state.phase != Phase.SAVING) {
                     // Move the entire touch target, outside Material's internal bounds.
                     Box(Modifier.align(Alignment.CenterStart).islandControl(1f, spread)) {
-                        IconButton(cancel, Modifier.pressSpring(.88f).background(foreground.copy(alpha = .08f), CircleShape)) {
-                            Icon(Icons.Outlined.Close, "Cancel", tint = foreground)
-                        }
+                        IslandButton(false, cancel)
                     }
                     if (listening) {
                         Box(Modifier.align(Alignment.CenterEnd).islandControl(-1f, spread)) {
-                            IconButton(done, Modifier.pressSpring(.88f).background(foreground.copy(alpha = .08f), CircleShape)) {
-                                Icon(Icons.Outlined.Check, "Done speaking", tint = foreground)
-                            }
+                            IslandButton(true, done)
                         }
                     }
                 }
-            }
-            if (consent || error) {
-                Text(state.title, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
-                    color = foreground, textAlign = TextAlign.Center)
-                Text(state.detail, Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                    fontSize = 15.sp, color = foreground, textAlign = TextAlign.Center)
-                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(cancel, Modifier.weight(1f).pressSpring().heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = foreground.copy(alpha = .09f), contentColor = foreground),
-                        contentPadding = PaddingValues(8.dp)) { Text(if (error) "Close" else "Cancel") }
-                    if (consent) Button(done, Modifier.weight(1.6f).pressSpring().heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = foreground, contentColor = if (dark) Ink else Snow),
-                        contentPadding = PaddingValues(8.dp)) { Text("Allow & capture") }
-                }
-            } else if (state.showQuestion && !state.hearing) {
-                Text(state.title, Modifier.padding(bottom = 8.dp), fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                    color = foreground, textAlign = TextAlign.Center)
             }
         }
     }
 }
 
 @Composable
-private fun ListeningWave(hearing: Boolean, spread: FloatState, level: () -> Float) {
-    val loop = rememberInfiniteTransition(label = "sound")
-    val phase by loop.animateFloat(0f, 2f * PI.toFloat(),
-        infiniteRepeatable(tween(2150, easing = LinearEasing)), label = "wave")
-    val strength by animateFloatAsState(if (hearing) .42f else .28f, spring(.77f, 310f), label = "voice")
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(60.dp).graphicsLayer {
-        alpha = ((spread.floatValue - .38f) / .62f).coerceIn(0f, 1f)
-    }) {
-        val gap = 38.dp.toPx()
-        val span = (center.x - gap).coerceAtLeast(0f)
-        val width = (span - (1f - spread.floatValue) * 102.dp.toPx()).coerceAtLeast(0f)
-        if (width < 1f) return@Canvas
-        val bars = (span / 5.dp.toPx()).toInt()
-        val t = phase
-        val amplitude = (strength + .76f * level()).coerceAtMost(1.12f)
-        repeat(bars.coerceAtLeast(0)) { i ->
-            val u = (i + .5f) / bars
-            val envelope = sin(PI.toFloat() * u)
-            val beat = .54f + .27f * sin(t * 2 - u * 11) + .19f * cos(t * 3 + u * 21)
-            val h = .4.dp.toPx() + center.y * .88f * amplitude * envelope * beat
-            val distance = gap + width * u
-            for (side in -1..1 step 2) {
-                val x = center.x + side * distance
-                drawLine(color, Offset(x, center.y - h), Offset(x, center.y + h),
-                    2.5.dp.toPx(), StrokeCap.Round)
+private fun IslandButton(accept: Boolean, action: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.primary
+    IconButton(action, Modifier.size(48.dp).pressSpring(.93f)
+        .semantics { contentDescription = if (accept) "Done speaking" else "Cancel" }) {
+        Canvas(Modifier.size(39.dp)) {
+            drawCircle(ink.copy(alpha = if (accept) .115f else .06f))
+            val r = 6.dp.toPx()
+            fun line(x: Float, y: Float, endX: Float, endY: Float) =
+                drawLine(ink, center + Offset(r*x,r*y), center + Offset(r*endX,r*endY),
+                    1.85.dp.toPx(), StrokeCap.Round)
+            if (accept) {
+                line(-1.12f,0f,-.32f,.77f)
+                line(-.32f,.77f,1.14f,-.78f)
+            } else {
+                line(-.84f,-.84f,.84f,.84f)
+                line(-.84f,.84f,.84f,-.84f)
             }
+        }
+    }
+}
+
+// Use periodic curves so the last frame of each loop meets the first without a jump.
+@Composable
+private fun VoiceSignal(hearing: Boolean, busy: Boolean, visible: Boolean,
+                        spread: FloatState, level: () -> Float) {
+    val cycle = rememberInfiniteTransition(label = "Voice signal")
+    val phase by cycle.animateFloat(0f, 2f * PI.toFloat(),
+        infiniteRepeatable(tween(3200,easing = LinearEasing)), label = "Signal phase")
+    val energy by animateFloatAsState(if (hearing) .53f else .32f, spring(.9f,180f),label="Speech")
+    val opacity by animateFloatAsState(if (visible) 1f else 0f,tween(220),label="Signal visibility")
+    val processing by animateFloatAsState(if (busy) 1f else 0f,tween(240),label="Processing")
+    val ink = MaterialTheme.colorScheme.primary
+    val path = remember { Path() }
+    Canvas(Modifier.fillMaxWidth().height(78.dp)) {
+        val reveal = motionStep(spread.floatValue,.40f,1f).coerceIn(0f,1f)
+        if (reveal == 0f) return@Canvas
+        val t = phase
+        val amplitude = (energy + level() * .55f).coerceAtMost(1f)
+        val radius = 32.dp.toPx()
+        val ring = Stroke(1.35.dp.toPx(),cap=StrokeCap.Round)
+        drawCircle(ink.copy(alpha=.14f*reveal),radius,style=Stroke(.8.dp.toPx()))
+        val sweep = 32f + 72f * amplitude + 28f * processing
+        val start = 90f + 10f*sin(t) - sweep/2
+        repeat(2) { side ->
+            drawArc(ink.copy(alpha=.85f*reveal),start+180f*side,sweep,false,
+                center-Offset(radius,radius),Size(radius*2,radius*2),style=ring)
+        }
+
+        val gap = 39.dp.toPx()
+        val span = center.x - gap - 52.dp.toPx()
+        val alpha = reveal * opacity
+        if (span < 8.dp.toPx() || alpha <= 0f) return@Canvas
+        val steps = (span / 1.5.dp.toPx()).toInt().coerceIn(24,120)
+        val height = 24.dp.toPx() * amplitude
+        val tau = 2f * PI.toFloat()
+        // Mirror the same path about the mic. Only its opacity and drawn width change
+        // during the reveal, independent of the island and control measurements.
+        for (strand in 0..4) {
+            path.reset()
+            val offset = strand * .53f
+            for (i in 0..steps) {
+                val u = i.toFloat() / steps
+                val envelope = sin(PI.toFloat()*u)
+                val wave = .77f*sin(tau*1.45f*u - 2*t + offset) +
+                    .23f*sin(tau*2.6f*u + t + offset)
+                val x = center.x + gap + span*u*reveal
+                val y = center.y + height * envelope * wave
+                if (i == 0) path.moveTo(x,y) else path.lineTo(x,y)
+            }
+            val stroke = Stroke((if (strand == 0) 1.75.dp else .9.dp).toPx(),cap=StrokeCap.Round)
+            val color = ink.copy(alpha=alpha * when(strand) { 0 -> .95f; 4 -> .55f; else -> .24f })
+            drawPath(path,color,style=stroke)
+            scale(-1f,1f,center) { drawPath(path,color,style=stroke) }
         }
     }
 }

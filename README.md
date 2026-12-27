@@ -1,136 +1,135 @@
 <h1 align="center">Sayit</h1>
 
 <p align="center">
-  Take notes, set reminders, and save screenshots to folders by voice. Speech recognition works offline.
+  Capture notes, to-dos and screenshots without leaving the app on your screen.<br>
+  Offline English voice commands for Android 12+ · ARM64 · Apache 2.0
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest"><strong>Download APK</strong></a> &nbsp;·&nbsp; Android 12+ &nbsp;·&nbsp; ARM64 &nbsp;·&nbsp; English
+  <a href="https://github.com/Ashish-Karmakar-coding/Sayit/releases/download/v3.0.0-alpha5/Quick-Notes-3.0.0-alpha5.apk"><strong>Download 3.0 Alpha 5 APK</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Ashish-Karmakar-coding/Sayit/releases/tag/v3.0.0-alpha5">Release notes</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest">Stable release</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/entries.png" width="30%" alt="A formatted note on dotted paper">
-  <img src="docs/images/tasks.png" width="30%" alt="To-dos with category and reminder filters">
+  <img src="docs/images/entries.png" width="30%" alt="Notes on dotted paper">
+  <img src="docs/images/tasks.png" width="30%" alt="To-dos with upcoming and overdue filters">
   <img src="docs/images/folders-dark.png" width="30%" alt="Picture folders in dark mode">
 </p>
 
-## About
+## Get started
 
-Sayit is an open-source Android app that appears on your phone as **Quick Notes**. Press both volume buttons to capture an idea without leaving the app you’re using. Whisper transcribes English speech on your device. No account is required.
+1. Install the APK and open **Quick Notes**, the name Sayit uses on Android. Tap **+** in Notes, To-dos or Pictures to create an item.
+2. Open **Settings → Start setup** and allow microphone access. Try **“Take a note”**, wait for the next vibration, then dictate. Pause or tap the checkmark to finish.
+3. To start from another app, open **Settings → Open accessibility → Quick Notes volume buttons**. Enable the service and leave the accessibility shortcut off. Press both volume buttons together and release. Wake the screen first if needed.
 
-**[Quick Notes 2.9.5](https://github.com/Ashish-Karmakar-coding/Sayit/releases/tag/v2.9.5)** brings a sketchbook layout to Notes, To-dos and Pictures. Handwritten text sits on dotted paper in light and dark modes. As you scroll, cards fade beneath the category filters.
-
-## Quick start
-
-1. Install the [latest APK](https://github.com/Ashish-Karmakar-coding/Sayit/releases/latest) or [build from source](#build-and-install). Open **Quick Notes**.
-2. Choose **Notes**, **To-dos** or **Pictures** and tap **+** to create a note, task or folder.
-3. For voice capture, open **Settings → Start setup**, allow microphone access and wait for the vibration. Say **“Take a note, the meeting starts at eight.”** Pause or tap the checkmark to save.
-
-You can also say **“Take a note”** first and dictate after the next vibration. To discard a recording, tap × or say **“Cancel”** on its own.
-
-## Writing and reminders
+The **Alpha 5** voice panel expands from a circle, follows your voice and folds away without dimming the screen. Questions and confirmations appear above it. Tap × or say “Cancel” to stop.
 
 <p align="center">
-  <img src="docs/images/formatted-editor.png" width="28%" alt="Note editor with heading, bold, italic and underline controls">
-  <img src="docs/images/task-editor-dark.png" width="28%" alt="To-do editor with a reminder button">
-  <img src="docs/images/calendar-dark.png" width="33%" alt="Reminder calendar with scrolling time wheels">
+  <img src="docs/images/voice-panel.gif" width="520" alt="The voice panel expands into a waveform and folds back into a circle">
 </p>
 
-**Notes** · Select text and tap **H** for a heading, **B** for bold, **I** for italic or **U** for underline. With no selection, **H** formats the current line. You can also choose a style before typing. Formatting appears on saved note cards.
+## What you can say
 
-**To-dos** · Tap **Set reminder**, swipe between months and roll the hour, minute and AM/PM wheels. Confirm the time, then save the task. Use **Upcoming** and **Overdue** to find scheduled tasks.
-
-## Voice commands
-
-| Say | What happens |
+| Try saying | Result |
 | --- | --- |
-| “Add a task, pick up coffee.” | Adds an item to **To-dos**. |
+| “Write a note the meeting starts at eight.” | Saves the dictated text. |
+| “Make a to-do list and add pick up coffee.” | Adds a task called Pick up coffee. |
+| “Add a task, call Alex and set a reminder of 8:50 PM.” | Saves the task with a reminder. |
+| “Add a task and set a reminder in ten minutes.” | Asks for the task name and keeps the time. |
 | “Remind me every Monday at 9 AM to send the report.” | Schedules a weekly reminder. |
+| “Take a screenshot and write check the price.” | Starts a new note with the screenshot and caption. |
 | “Create a note called Python.” | Starts a named collection. |
-| “Take a screenshot and add it to Python.” | Attaches the current screen to that note. |
-| “Take another screenshot with the caption loops.” | Adds a captioned image to the active collection. |
-| “Finish this note.” | Ends the collection session. |
+| “Take a screenshot and add it to Python.” | Attaches the screen to that note. |
+| “Screenshot it and save it to the Receipts folder.” | Reuses the folder or creates it when saving. |
 
-Collections stay active for 30 minutes after the last addition. You can edit captions and reorder screenshots in the note. Sayit suggests categories from text and captions. Select a different category in the editor or choose **Auto** to restore suggestions.
+These commands work without the optional LLM. Collections and recent picture folders stay active for 30 minutes. Say “Finish this note” to end a collection.
 
-The floating voice panel expands from a circle, follows your voice level and folds away without dimming the screen.
+## Inside the app
 
-### Optional controls
+<p align="center">
+  <img src="docs/images/formatted-editor.png" width="30%" alt="Editor with heading, bold, italic and underline controls">
+  <img src="docs/images/calendar-dark.png" width="30%" alt="Dark calendar with scrolling time wheels">
+  <img src="docs/images/ram-settings.png" width="30%" alt="Settings showing a sample RAM breakdown">
+</p>
 
-- **Volume buttons** — Open **Settings → Open accessibility → Quick Notes volume buttons**. Enable the service and leave the shortcut off. Press both volume keys together and release. If your phone ignores the buttons while asleep, wake the screen first.
-- **Screenshots** — Enable the volume button service, unlock your phone, and approve **Allow & capture** on first use. Visible notifications may appear in the image. Protected content may be blank.
-- **Reminders** — Enable notifications under **Settings → Reminders**. Allow precise timing for time-sensitive alerts. You can complete a task or snooze it for ten minutes from the notification.
+- **Notes** support headings, bold, italic and underline. Tap an underlined web address to open it from the editor or a saved note. Edit captions and reorder screenshots within a collection.
+- **To-dos** support reminders, recurring schedules and a ten-minute snooze. Pick a date and roll the time wheels. Enable notifications and precise timing in Settings.
+- **Pictures** stores screenshots and imported photos in folders. Use **Add photos** or **From notes**. Sayit suggests categories for notes and tasks, and you can override them.
+- **Settings → RAM** estimates Sayit’s memory use, other apps and Android combined, and available phone memory. Readings refresh every three seconds while Settings is active. Screenshots use test data.
 
-## Pictures
+## Optional offline assistant
 
-Open **Pictures**, tap **+** and name a folder. Choose **Add photos** to import selected images up to 32 MB each, or **From notes** to copy a screenshot. Removing a picture from a folder leaves the original untouched.
+Alpha 5 includes an ARM64 inference engine. The **Qwen3-1.7B Q4_K_M** weights are a separate 1.11 GB file. The assistant requires a compatible ARM processor with dot-product support.
 
-Say **folder** to save directly to Pictures, even when a note is active.
+1. Download the [verified Unsloth GGUF file](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf) to your phone.
+2. Open **Settings → Offline assistant → Import model** and select the file. Sayit checks its size and SHA-256 before enabling it.
+3. Unlock your phone and try “Mark buy groceries as done,” “Rename the folder Ideas to Inspiration,” or “Find my notes about Android.”
 
-| Say | What happens |
+The assistant handles one operation per request. It can search, propose new notes and tasks, append text, complete or reopen tasks, reschedule one-time reminders, and create or rename folders. Use unique names for existing items. **Review every suggested change before tapping Apply.** The model can misunderstand a command. It has no tools for deletion or screen capture.
+
+<p align="center">
+  <img src="docs/images/voice-message.png" width="45%" alt="Note dictation question above the voice panel">
+  <img src="docs/images/time-message.png" width="45%" alt="Dark mode prompt asking for a reminder time">
+</p>
+
+## How the voice agent works
+
+```mermaid
+flowchart TD
+    A[Voice panel] --> B[AudioRecord and Silero VAD]
+    B --> C[Whisper Base English]
+    C --> D{Command routing}
+    D -->|Direct command| E[Rules and intent classifiers]
+    D -->|Eligible request on unlocked phone| F[Qwen3 via llama.cpp]
+    F --> G[Constrained JSON]
+    G --> H{Kotlin tool validation}
+    H -->|Invalid or ambiguous| I[Ask for clarification]
+    H -->|Search| J[Show matching titles]
+    H -->|Change| K[Review and apply]
+    E --> L[Notebook and Android services]
+    K --> L
+    L --> M[SQLite and AlarmManager]
+    M --> N[StateFlow and Jetpack Compose]
+```
+
+| Component | Implementation |
 | --- | --- |
-| “Take a screenshot and create a folder named Travel Ideas.” | Creates the folder and saves the screenshot. Reuses a matching folder. |
-| “Take a screenshot and save it to the Receipts folder.” | Saves to Receipts. If the folder is missing, nothing is captured. |
-| “Take another screenshot and save it to this folder.” | Uses the last folder you opened or saved to by voice within 30 minutes. |
+| [Speech](app/src/main/java/org/quicknotes/pocket/OfflineSpeech.kt) | Silero detects speech in 16 kHz mono audio. Whisper Base.en INT8 runs through sherpa-onnx and releases its recognizer after each turn. |
+| [Routing](app/src/main/java/org/quicknotes/pocket/CaptureActivity.kt) | [Commands](app/src/main/java/org/quicknotes/pocket/Commands.kt) combines explicit patterns with intent and boundary classifiers. [VoicePlans](app/src/main/java/org/quicknotes/pocket/VoicePlans.kt) handles times, collections and folders. |
+| [Local LLM](app/src/main/java/org/quicknotes/pocket/LocalPlanner.kt) | Kotlin calls [llama.cpp through JNI](native/bridge.cpp). The [grammar](native/planner.cpp) limits output to a tool, target and value. Only fixed instructions are cached on disk. Qwen unloads after 15 seconds idle or earlier when the UI is hidden. |
+| [Agent harness](app/src/main/java/org/quicknotes/pocket/AgentHarness.kt) | Checks tool names, spoken text and targets. Proposed changes pass through a review step before execution. |
+| [Data](app/src/main/java/org/quicknotes/pocket/Notebook.kt) | Kotlin coroutines and SQLite transactions store entries, attachments and folders. [Categories](app/src/main/java/org/quicknotes/pocket/Categories.kt) uses TF-IDF and logistic regression. [Alerts](app/src/main/java/org/quicknotes/pocket/Alerts.kt) restores schedules after reboot. |
 
-## Manual backup and restore
+On a Moto Edge 50 Neo, Qwen3-1.7B matched the tool and arguments on 17 of 24 test commands, compared with 13 for Qwen3-0.6B. See the [benchmark results and limitations](native/README.md).
 
-Open **Settings → Google Drive backup & restore → Back up to Drive or Files**. Select your account and a private folder in Drive, or save locally. Android handles account selection. Check Drive for the completed upload.
+## Privacy and backups
 
-Choose **Restore from file** to merge a trusted `.qnotes` backup into your library. Backups include formatted notes, to-dos, reminders, categories, screenshots and picture folders. Version 2.9.5 also reads older plain-text backups. Check notification permissions on a new phone.
+Sayit requests no internet permission. Voice processing runs locally and recordings stay in memory. Enabling lock-screen capture lets someone holding the phone add entries. Existing content stays behind the lock.
 
-## Privacy
+Screenshots require the accessibility service, an unlocked phone and first-use consent. Visible notifications may be included. Protected screens can block capture.
 
-The app has no internet permission. Speech recognition runs on your phone, audio stays in memory, and notes and screenshots stay in a private SQLite database. Lock-screen capture lets someone holding your phone add an entry without viewing your notebook.
+Use **Settings → Google Drive backup & restore** to save a `.qnotes` file through Android’s picker. Restore merges entries, categories, reminders and pictures. Model files are separate.
 
 > [!IMPORTANT]
-> Automatic Android backup and device transfer are disabled. Back up before uninstalling or clearing storage. Keep backup files private. They are unencrypted and can include original photo location data.
+> Back up before uninstalling or clearing storage. Automatic Android backup is disabled. Keep archives private because they are unencrypted and may contain original photo metadata.
 
-## Architecture
+## Build from source
 
-The volume buttons, Quick Settings tile, assistant shortcut and **Test voice** in Settings open the same [capture panel](app/src/main/java/org/quicknotes/pocket/CaptureActivity.kt).
-
-| Stage | Implementation |
-| --- | --- |
-| [Speech](app/src/main/java/org/quicknotes/pocket/OfflineSpeech.kt) | Android AudioRecord captures 16 kHz mono audio. Silero VAD detects pauses. Whisper Base English (INT8) transcribes each turn through sherpa-onnx. |
-| [Commands](app/src/main/java/org/quicknotes/pocket/Commands.kt) | Two logistic regression models identify the action and separate the command from the dictated text. [VoicePlans](app/src/main/java/org/quicknotes/pocket/VoicePlans.kt) parses folder requests, collection names and reminder times. |
-| [Organization](app/src/main/java/org/quicknotes/pocket/Categories.kt) | A TF-IDF classifier suggests categories and leaves uncertain entries uncategorized. |
-| [Storage and UI](app/src/main/java/org/quicknotes/pocket/Notebook.kt) | Kotlin coroutines handle SQLite updates. StateFlow delivers changes to the Jetpack Compose and Material 3 interface. |
-| [Reminders](app/src/main/java/org/quicknotes/pocket/Alerts.kt) | AlarmManager schedules local notifications. A broadcast receiver restores schedules after reboot. |
-| [Pictures](app/src/main/java/org/quicknotes/pocket/Pictures.kt) | Android’s photo picker imports selected images. A single database transaction saves a voice screenshot and its new folder together. |
-| [Backups](app/src/main/java/org/quicknotes/pocket/Backup.kt) | The [Android file picker](app/src/main/java/org/quicknotes/pocket/DriveBackup.kt) handles local and Drive files. Restore merges the compressed archive in a transaction so a failed import rolls back. |
-
-## Build and install
-
-Use **JDK 21**, **Android SDK Platform 36.1**, and **Build Tools 36.0.0**. Set `JAVA_HOME` and `ANDROID_HOME` or configure Android Studio. The first build downloads and [verifies the model files](app/build.gradle) before bundling them in the APK.
+Use JDK 21, Android SDK Platform 36.1 and Build Tools 36.0.0. The first build downloads and verifies the speech assets. For the standard build, run the following from the repository root.
 
 ```sh
-git clone https://github.com/Ashish-Karmakar-coding/Sayit.git
-cd Sayit
+sh gradlew :app:packagePersonal :app:testDebugUnitTest :app:lintDebug
 ```
 
-Run the build, [unit tests](app/src/test/java/org/quicknotes/pocket), and lint with the included Gradle wrapper.
-
-**Windows**
+For the Alpha 5 configuration with the optional planner, use Windows PowerShell, Git, CMake, Ninja and NDK r28c. Set `ANDROID_NDK_HOME` to the NDK directory.
 
 ```powershell
-.\gradlew.bat :app:assemblePersonal :app:testDebugUnitTest :app:lintDebug
-```
-
-**macOS and Linux**
-
-```sh
-sh gradlew :app:assemblePersonal :app:testDebugUnitTest :app:lintDebug
-```
-
-Install on an authorized device using Android SDK Platform Tools.
-
-```sh
+./native/build.ps1
+./gradlew.bat -Parm64Only -PlocalAgent :app:packagePersonal :app:testDebugUnitTest :app:lintDebug :app:lintVitalPersonal
 adb install -r app/build/outputs/apk/personal/app-personal.apk
 ```
 
-Keep the same signing key for updates. On Windows, [Phone updates.cmd](Phone%20updates.cmd) can install future builds on an enrolled phone after the checks pass.
+Keep the same signing key for updates. A locally built personal APK uses your local debug key.
 
-## License
-
-[Apache License 2.0](LICENSE) · [Third-party notices](NOTICE)
+[Apache License 2.0](LICENSE) · [Third-party notices](NOTICE) · [Native build and benchmarks](native/README.md)
